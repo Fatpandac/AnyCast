@@ -130,6 +130,17 @@ pre-commit install
 
 之后每次 `git commit` 会执行 `uv run --with pyright pyright src`，即在提交前进行 Python 类型检查。
 
+## 类型检查 Hook
+
+本项目已在 `pre-commit` 中加入提交前类型检查：
+
+```bash
+uv sync --group dev
+pre-commit install
+```
+
+之后每次 `git commit` 会执行 `uv run --with pyright pyright src`，即在提交前进行 Python 类型检查。
+
 ## 运行
 
 需要 Python 3.11 或更新版本。YouTube 解析和下载调用外部 `yt-dlp`，不再安装项目内的 `yt-dlp` / `yt-dlp-ejs` Python 依赖。执行前会检查可执行文件及版本（最低 `2026.10.26`），日志记录实际路径和版本；缺失、版本无法识别或过旧会明确报错，不会回退到 Python 库。
