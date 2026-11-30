@@ -196,6 +196,39 @@ def test_queue_rejects_unmanaged_bad_targets_and_duplicate_requests(
     assert not service.busy()
 
 
+@pytest.mark.parametrize("same_session", [False, True])
+def test_manual_restart_does_not_report_old_update_success_as_current(
+    checkout, monkeypatch, same_session
+):
+    root, remote, old = checkout
+    latest = commit(remote, "manually installed version")
+    git(root, "fetch", "origin", "main")
+    git(root, "merge", "--ff-only", latest)
+    monkeypatch.setenv("ANYCAST_SUPERVISOR_TOKEN", "current-session")
+    service = updates.UpdateService(root)
+    monkeypatch.setattr(service, "managed", lambda: True)
+    path = service.repo.state_dir / "state.json"
+    state = {
+        "session": service.token if same_session else "old-session",
+        "phase": "success",
+        "target": old,
+    }
+    updates.write_json(path, state)
+
+    status = service.check()
+
+    assert status["current_sha"] == status["latest_sha"] == latest
+    assert status["relation"] == "current"
+    if same_session:
+        # Keep the target so the UI can still flag a real verification mismatch.
+        assert status["phase"] == "success"
+        assert status["target"] == old
+    else:
+        assert status["phase"] == "idle"
+        assert "target" not in status
+    assert updates.read_json(path) == state
+
+
 def test_non_managed_startup_reports_interrupted_operation_instead_of_spinning(
     checkout,
 ):
