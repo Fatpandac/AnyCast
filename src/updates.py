@@ -211,6 +211,8 @@ class UpdateService:
         if not self.running_sha:
             return {}
         state = read_json(self.repo.state_dir / "state.json")
+        if state.get("phase") == "success" and state.get("session") != self.token:
+            return {}
         return {
             k: state[k]
             for k in ("phase", "target", "previous", "message", "operation_id")
