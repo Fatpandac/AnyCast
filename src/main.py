@@ -9,6 +9,7 @@ import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from subprocess import SubprocessError
 from urllib.parse import quote, urlsplit
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from feedgen.feed import FeedGenerator
+from httpx import HTTPError as HTTPClientError
 from src.admin import (
     CookieFilePayload,
     PasswordPayload,
@@ -50,12 +52,13 @@ from src.config import (
     update_admin_settings,
     update_podcast,
 )
-from src import downloader, passkeys, ytdlp
+from src import artwork, downloader, passkeys, ytdlp
 from src.updates import UpdateError, UpdateService, write_json
 from src.database import (
     count_episodes_by_podcast,
     get_episodes,
     get_podcast,
+    get_podcast_by_episode,
     init_database,
 )
 from src.downloader import run_downloader, request_stop, request_stop_reset
@@ -716,6 +719,23 @@ def podcast_exists(name: str):
     return name in list(map(lambda podcast: podcast["name"], _get_podcasts_from_file()))
 
 
+_CHANNEL_ARTWORK = "~"
+
+
+def _rss_artwork_url(
+    request: Request, name: str, source: str | None, episode_id: str = _CHANNEL_ARTWORK
+) -> str | None:
+    if source and source.endswith((".jpg", ".png")):
+        return source
+    if key := artwork.youtube_webp_key(source):
+        return str(
+            request.url_for(
+                "podcast_artwork", name=name, episode_id=episode_id, key=key
+            )
+        )
+    return None
+
+
 def _build_rss(
     channel_title: str,
     channel_link: str,
@@ -733,9 +753,15 @@ def _build_rss(
     fg.title(channel_title)
     fg.link(href=channel_link)
     fg.description(channel_description)
-    if channel_image:
-        fg.podcast.itunes_image(channel_image)  # type: ignore[attr-defined]
-        fg.image(url=channel_image, title=channel_title, link=channel_link)
+    cover = _rss_artwork_url(request, name, channel_image)
+    if not cover and episodes:
+        latest = episodes[0]
+        cover = _rss_artwork_url(
+            request, name, latest.get("cover_image_url"), latest["episode_id"]
+        )
+    if cover:
+        fg.podcast.itunes_image(cover)  # type: ignore[attr-defined]
+        fg.image(url=cover, title=channel_title, link=channel_link)
 
     for ep in episodes:
         encoded_name = quote(ep["file_name"])
@@ -753,8 +779,10 @@ def _build_rss(
         fe.enclosure(ep_url, file_size, media_type or "audio/mpeg")
         desc = ep.get("description") or ""
         fe.description(f"{desc}\n\n{_BRANDING}" if desc else _BRANDING)
-        if ep.get("cover_image_url"):
-            fe.podcast.itunes_image(ep["cover_image_url"])  # type: ignore[attr-defined]
+        if cover := _rss_artwork_url(
+            request, name, ep.get("cover_image_url"), ep["episode_id"]
+        ):
+            fe.podcast.itunes_image(cover)  # type: ignore[attr-defined]
 
         raw_pub = ep.get("published_at") or ep.get("created_at")
         if raw_pub:
@@ -799,6 +827,25 @@ async def podcast_media(name: str, file_name: str):
     return FileResponse(media_file, media_type=media_type or "application/octet-stream")
 
 
+@app.head("/artwork/{name}/{episode_id}/{key}.jpg", include_in_schema=False)
+@app.get("/artwork/{name}/{episode_id}/{key}.jpg")
+def podcast_artwork(name: str, episode_id: str, key: str):
+    if not podcast_exists(name):
+        raise HTTPException(status_code=404, detail="Podcast not found")
+    if episode_id == _CHANNEL_ARTWORK:
+        source = (get_podcast(name) or {}).get("channel_image")
+    else:
+        source = (get_podcast_by_episode(name, episode_id) or {}).get("cover_image_url")
+    if not source or artwork.youtube_webp_key(source) != key:
+        raise HTTPException(status_code=404, detail="Artwork not found")
+    try:
+        path = artwork.get_youtube_jpg(source)
+    except (HTTPClientError, OSError, SubprocessError, ValueError) as exc:
+        log.warning("无法转换封面：%s / %s: %s", name, episode_id, exc)
+        raise HTTPException(status_code=502, detail="Artwork unavailable") from exc
+    return FileResponse(path, media_type="image/jpeg")
+
+
 @app.get("/rss/{name}", name="podcast_rss")
 async def podcast_rss(name: str, request: Request):
     if not podcast_exists(name):
@@ -819,9 +866,6 @@ async def podcast_rss(name: str, request: Request):
         sort_by="date",
         sort_order="desc",
     )
-    if not channel_image and episodes:
-        channel_image = episodes[0].get("cover_image_url")
-
     rss_bytes = _build_rss(
         channel_title=channel_title,
         channel_link=str(request.url_for("podcast_info", name=name)),

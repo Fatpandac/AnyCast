@@ -105,6 +105,8 @@ brew upgrade yt-dlp
 
 Linux 或其他系统请安装外部 `yt-dlp`、`ffmpeg`（含 `ffprobe`）和 Node.js，确保它们在服务的 `PATH` 中。外部 yt-dlp 的 EJS 组件及运行环境由它自己的安装方式管理，不由项目锁文件管理。若安装的是不包含 EJS 的官方可执行文件，请按 yt-dlp 官方文档配置 EJS。
 
+RSS 会为 YouTube 的 WebP 封面提供 JPG 链接。首次访问封面时，服务用 `ffmpeg` 转换并保存到 `downloads/.artwork/`；后续直接使用缓存，不改原始封面记录。
+
 可在 `config.yaml` 的现有 `youtube` 节点添加：
 
 ```yaml
