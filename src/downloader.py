@@ -742,6 +742,100 @@ async def __run(podcast: Podcast):
     _cancel_downloads.clear()
 
 
+async def download_inbox_audio(url: str, key: str, folder: Path) -> tuple[str, str]:
+    if _is_youtube_url(url):
+        return await asyncio.to_thread(_download_inbox_youtube, url, key, folder)
+    if not (ffmpeg := shutil.which("ffmpeg")):
+        raise RuntimeError("需要 ffmpeg 将视频转换为 m4a 音频")
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        source = Path(tmp) / "source"
+        source.mkdir()
+        async with DownloaderBilibili(hierarchy=False) as dl:
+            info = await api.get_video_info(dl.client, url)
+            # Don't silently publish part 1 if the platform couldn't resolve the requested part.
+            part = int(parse_qs(urlparse(url).query)["p"][0])
+            if info.p + 1 != part:
+                raise RuntimeError("视频分 P 不存在或平台返回了不同的分 P")
+            await dl.get_video(url, path=source, only_audio=True, video_info=info)
+        files = [
+            p
+            for p in source.iterdir()
+            if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS | {".flv"}
+        ]
+        if len(files) != 1:
+            raise RuntimeError("未生成单个可用的音频文件")
+        target = Path(tmp) / "ready.m4a"
+        process = await asyncio.create_subprocess_exec(
+            ffmpeg,
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            str(files[0]),
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-c:a",
+            "copy" if files[0].suffix.lower() == ".m4a" else "aac",
+            "-movflags",
+            "+faststart",
+            str(target),
+        )
+        try:
+            code = await process.wait()
+        except asyncio.CancelledError:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+            raise
+        if code or not target.is_file() or not target.stat().st_size:
+            raise RuntimeError("ffmpeg 转换 M4A 失败")
+        target.replace(folder / f"{key}.m4a")
+        suffix = (
+            (info.pages[info.p].p_name or f"P{part}") if len(info.pages) > 1 else ""
+        )
+        return (f"{info.title} · {suffix}" if suffix else info.title), info.desc or ""
+
+
+def _download_inbox_youtube(url: str, key: str, folder: Path) -> tuple[str, str]:
+    """Download one canonical video as M4A; publish only the finished file."""
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("需要 ffmpeg 将视频转换为 m4a 音频")
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        options = {
+            "format": "bestaudio/best[acodec!=none]",
+            "paths": {"home": str(Path(tmp).resolve())},
+            "outtmpl": {"default": "audio.%(ext)s"},
+            "noplaylist": True,
+            "skip_unavailable_fragments": False,
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
+        }
+        if _is_youtube_url(url):
+            options.update(_youtube_base_options())
+        info = _extract_youtube_info(url, True, options)
+        audio = Path(tmp) / "audio.m4a"
+        if not audio.is_file() or not audio.stat().st_size:
+            raise RuntimeError("未生成完整的 M4A 文件")
+        audio.replace(folder / f"{key}.m4a")
+    return str(info.get("title") or key), str(info.get("description") or "")
+
+
+@contextlib.contextmanager
+def inbox_download_slot():
+    """Coordinate the single inbox worker with the existing updater on its event loop."""
+    global _active_downloads
+    if _updates_paused or _cancel_downloads.is_set():
+        yield False
+        return
+    _active_downloads += 1
+    try:
+        yield True
+    finally:
+        _active_downloads -= 1
+
+
 def active_downloads() -> int:
     return _active_downloads
 

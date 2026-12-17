@@ -18,6 +18,11 @@ def __connect_to_database() -> tuple[sqlite3.Connection, sqlite3.Cursor]:
     return conn, c
 
 
+def inbox_connection() -> sqlite3.Connection:
+    """Open the application database; callers own the connection and transaction."""
+    return __connect_to_database()[0]
+
+
 def init_database():
     conn, c = __connect_to_database()
     c.execute(
@@ -48,6 +53,17 @@ def init_database():
             unique(podcast_name, episode_id)
         )
         """
+    )
+    c.execute(
+        """CREATE TABLE IF NOT EXISTS inbox_item (
+            id TEXT PRIMARY KEY,
+            source_url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            title TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            published_at TEXT
+        )"""
     )
     # 视频元数据缓存。取「最新 N 集」要按发布时间排序，就得知道整个播放列表
     # 每一条的发布时间，而扁平列表不带发布时间，只能逐条解析。缓存之后，后续
@@ -136,7 +152,10 @@ def get_podcast(name: str) -> dict | None:
 
 def get_podcast_by_episode(name: str, episode_id: str) -> dict | None:
     _, c = __connect_to_database()
-    c.execute("SELECT * FROM episode WHERE podcast_name = ? AND episode_id = ?", (name, episode_id))
+    c.execute(
+        "SELECT * FROM episode WHERE podcast_name = ? AND episode_id = ?",
+        (name, episode_id),
+    )
     episode = c.fetchone()
     c.connection.close()
     return dict(episode) if episode else None
@@ -208,7 +227,9 @@ def get_episodes(
 
 def count_episodes_by_podcast(podcast_name: str) -> int:
     conn, c = __connect_to_database()
-    c.execute("SELECT COUNT(*) as c FROM episode WHERE podcast_name = ?", (podcast_name,))
+    c.execute(
+        "SELECT COUNT(*) as c FROM episode WHERE podcast_name = ?", (podcast_name,)
+    )
     count = c.fetchone()[0]
     c.connection.close()
     return int(count)

@@ -52,7 +52,7 @@ from src.config import (
     update_admin_settings,
     update_podcast,
 )
-from src import artwork, downloader, passkeys, ytdlp
+from src import artwork, downloader, inbox, passkeys, ytdlp
 from src.updates import UpdateError, UpdateService, write_json
 from src.database import (
     count_episodes_by_podcast,
@@ -153,6 +153,7 @@ async def lifespan(_app: FastAPI):
             asyncio.create_task(run_downloader(podcast))
             for podcast in config["podcasts"]
         )
+        download_tasks.append(asyncio.create_task(inbox.run_worker()))
         start_cron_jobs()
 
     async def maintain_gate() -> None:
@@ -211,6 +212,7 @@ app = FastAPI(
     debug=os.getenv("DEBUG", "").lower() in ("1", "true", "yes"),
     lifespan=lifespan,
 )
+app.include_router(inbox.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
