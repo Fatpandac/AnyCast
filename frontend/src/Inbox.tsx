@@ -18,6 +18,35 @@ export function Inbox({ goBack }: {goBack: () => void}) {
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [listError, setListError] = useState("")
+  const [pairing, setPairing] = useState(() => sessionStorage.getItem("anycast:pair-inbox-status") ?? "")
+  const prefix = location.pathname.endsWith("/admin/inbox") ? location.pathname.slice(0, -"/admin/inbox".length) : ""
+
+  useEffect(() => {
+    const update = () => setPairing(sessionStorage.getItem("anycast:pair-inbox-status") ?? "")
+    const refreshAfterInstall = () => {
+      const key = "anycast:pair-inbox"
+      const pending = sessionStorage.getItem(key)
+      if (document.visibilityState !== "visible" || !pending || Date.now() - Number(pending) > 10 * 60 * 1000 ||
+          sessionStorage.getItem(key + ":reloaded") === pending) return
+      sessionStorage.setItem(key + ":reloaded", pending)
+      location.reload()
+    }
+    window.addEventListener("anycast:inbox-pairing", update)
+    window.addEventListener("focus", refreshAfterInstall)
+    document.addEventListener("visibilitychange", refreshAfterInstall)
+    return () => {
+      window.removeEventListener("anycast:inbox-pairing", update)
+      window.removeEventListener("focus", refreshAfterInstall)
+      document.removeEventListener("visibilitychange", refreshAfterInstall)
+    }
+  }, [])
+
+  function beginInstall() {
+    sessionStorage.setItem("anycast:pair-inbox", String(Date.now()))
+    sessionStorage.setItem("anycast:pair-inbox-status", "pending")
+    setPairing("pending")
+  }
+
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
@@ -66,8 +95,12 @@ export function Inbox({ goBack }: {goBack: () => void}) {
         {error && <Alert role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <p className="flex flex-wrap gap-4 text-sm underline">
           <a href="/inbox/feed.xml">订阅固定 RSS</a>
-          <a href="/inbox/anycast.user.js">安装油猴脚本</a>
+          <a href={prefix + "/inbox/install.user.js"} target="_blank" rel="noopener noreferrer" onClick={beginInstall}>安装油猴脚本</a>
+          <a href={prefix + "/admin/settings#inbox-token-title"}>管理令牌</a>
         </p>
+        {pairing === "pending" && <p role="status" className="text-sm">在 Tampermonkey 确认安装后返回此页，即可自动配置。如果未完成，刷新此页一次。</p>}
+        {pairing === "ready" && <p role="status" className="text-sm">脚本已配置，可在 YouTube 或 B 站视频页加入播客。</p>}
+        {pairing === "failed" && <p role="alert" className="text-sm">配置未完成。请确认后台已登录，再点击「安装油猴脚本」。</p>}
         <p className="break-all text-xs text-muted-foreground">播客客户端订阅地址：{location.origin}/inbox/feed.xml</p>
       </CardContent>
     </Card>

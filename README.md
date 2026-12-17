@@ -16,9 +16,18 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 - YouTube 使用项目支持的外部 `yt-dlp`（>= 2026.10.26），哔哩哔哩复用 `bilix`，两者都需要 `ffmpeg`；未配置认证时可下载公开视频。请只添加有权保存的内容，不绕过访问控制。单进程服务串行处理，失败原因可从后台运行日志查看。
 - 收件箱是公开的只读订阅，音频保存在服务工作目录的 `inbox-media/`，不会按播放列表的保留数量清理。不要把不宜公开的内容加入对外提供的服务。
 
-### 快捷 URL / 油猴一键添加
+### 油猴一键安装与令牌管理
 
-如需无需后台登录的自动提交，为**服务进程**设置专用环境变量 `ANYCAST_INBOX_TOKEN`（至少 32 个字符；用 `openssl rand -hex 32` 生成），重启服务。它只能提交视频，不能管理后台；更换令牌并重启服务后，旧令牌即失效。切勿把令牌或后台密码放在 URL 里。
+1. 启用 Tampermonkey，以 **HTTPS** 打开 AnyCast 后台（本机可用 `http://127.0.0.1:端口` 或 `http://localhost:端口`），进入「视频收件箱 → 安装油猴脚本」。
+2. 在 Tampermonkey 确认安装，返回刚才的收件箱页面。服务地址和专用令牌会自动配置，无需复制粘贴；如果页面没有自行完成配置，刷新这一个收件箱标签页。安装链接及脚本内容均不包含令牌。
+3. 打开 YouTube 或哔哩哔哩视频页，点击右下角「＋ 加入播客」。脚本仅向配对的 AnyCast 提交视频；打开视频页面不会自动提交。
+4. 在「设置 → 安全设置 → 收件箱令牌」可查看生成时间并注销。注销立即阻止该令牌继续提交，不影响已入队或已发布的内容；注销后请重新安装并配对脚本。
+
+若使用 HTTPS 反向代理，请保留原始 `Host` 并让 AnyCast 正确识别 `X-Forwarded-Proto`。浏览器必须使用与配对时一致的站点地址。
+
+### 快捷 URL / 旧版客户端
+
+已有脚本、快捷指令或自动化仍可使用服务环境变量 `ANYCAST_INBOX_TOKEN`（至少 32 字符；可用 `openssl rand -hex 32` 生成）。设置页只显示是否启用；要注销旧令牌，请更换或移除此环境变量后重启服务。旧版手动配置脚本仍位于 `/inbox/anycast.user.js`。不要把令牌或后台密码放在 URL 里。
 
 对 `/api/inbox/add?url=<URL 编码后的视频地址>` 发 **POST**，使用 `Authorization: Bearer <专用令牌>`。例如（安装支持 `--url-query` 的 curl）：
 
@@ -29,10 +38,6 @@ curl -X POST --url-query 'url=https://www.youtube.com/watch?v=VIDEO_ID&list=EXAM
 ```
 
 成功返回 HTTP 202 和条目的 `id`、`source_url`、`status`。令牌未设置或不正确时返回 401；不支持的视频链接返回 422。重复请求返回原有状态（失败条目会重新入队）。
-
-1. 在浏览器启用 Tampermonkey，打开后台「视频收件箱 → 安装油猴脚本」（`/inbox/anycast.user.js`）。
-2. 在脚本菜单配置自己的 AnyCast **HTTPS 服务根地址**及专用令牌；本机开发可使用 `http://127.0.0.1:端口`。令牌保存在脚本管理器中，不要输入后台密码。
-3. 打开 YouTube 或哔哩哔哩视频页，点右下角「＋ 加入播客」。首次提交时 Tampermonkey 可能询问是否允许连接你的服务域名。脚本不在打开网页时自动提交。
 
 ## 管理后台
 

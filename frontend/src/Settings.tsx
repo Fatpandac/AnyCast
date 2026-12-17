@@ -4,6 +4,7 @@ import { ArrowLeft, LoaderCircle, Save } from "lucide-react"
 import { changeAdminPassword, getCookieFile, getRuntimeLog, getSettings, saveCookieFile, savePasskeyOrigin, saveSettings, type Settings } from "@/api"
 import { registerPasskey } from "@/passkeys"
 import { ApplicationUpdates } from "@/Updates"
+import { InboxTokens } from "@/InboxTokens"
 import { YtdlpNotice } from "@/YtdlpNotice"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -328,6 +329,7 @@ export function SettingsPage({ goBack }: { goBack: () => void }) {
             {configuredOrigin && window.location.origin !== configuredOrigin && <p className="text-sm text-muted-foreground">请用 {configuredOrigin}/admin/settings 访问后注册；反向代理需保留 Host 请求头。</p>}
             {passkeyError && <Alert role="alert" className="border-destructive/40 bg-destructive/5 text-destructive"><AlertDescription>{passkeyError}</AlertDescription></Alert>}
           </div>
+          <InboxTokens />
         </section>
         <ApplicationUpdates />
         <section aria-labelledby="runtime-log-title" className="relative left-1/2 grid w-[min(95vw,70rem)] -translate-x-1/2 gap-3 border-t py-4">
