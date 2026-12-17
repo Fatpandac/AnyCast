@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 
+import { Inbox } from "@/Inbox"
 import { Dashboard } from "@/Dashboard"
 import { PodcastDetail } from "@/PodcastDetail"
 import { SettingsPage } from "@/Settings"
@@ -16,11 +17,13 @@ function podcastFromPath(pathname: string): string | null {
 }
 
 export function App() {
+  const [inboxOpen, setInboxOpen] = useState(() => window.location.pathname === "/admin/inbox")
   const [podcastName, setPodcastName] = useState(() => podcastFromPath(window.location.pathname))
   const [settingsOpen, setSettingsOpen] = useState(() => window.location.pathname === "/admin/settings")
 
   useEffect(() => {
     const updateRoute = () => {
+      setInboxOpen(window.location.pathname === "/admin/inbox")
       setPodcastName(podcastFromPath(window.location.pathname))
       setSettingsOpen(window.location.pathname === "/admin/settings")
     }
@@ -33,6 +36,11 @@ export function App() {
     setPodcastName(name)
   }
 
+  function openInbox() {
+    window.history.pushState({}, "", "/admin/inbox")
+    setInboxOpen(true)
+  }
+
   function openSettings() {
     window.history.pushState({}, "", "/admin/settings")
     setSettingsOpen(true)
@@ -40,17 +48,20 @@ export function App() {
 
   function goBack() {
     window.history.pushState({}, "", "/admin")
+    setInboxOpen(false)
     setPodcastName(null)
     setSettingsOpen(false)
   }
 
   return window.location.pathname === "/admin/login" ? (
     <Login />
+  ) : inboxOpen ? (
+    <Inbox goBack={goBack} />
   ) : settingsOpen ? (
     <SettingsPage goBack={goBack} />
   ) : podcastName ? (
     <PodcastDetail name={podcastName} goBack={goBack} />
   ) : (
-    <Dashboard openPodcast={openPodcast} openSettings={openSettings} />
+    <Dashboard openInbox={openInbox} openPodcast={openPodcast} openSettings={openSettings} />
   )
 }

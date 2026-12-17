@@ -7,6 +7,33 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 - 仅下载音频（`only_audio`）并落库
 - 自动生成 RSS（以播客 `name` 作为路径）
 
+## 视频收件箱：手动挑选视频，共用一个 RSS
+
+这条订阅不依赖播放列表配置。打开 **管理后台 → 视频收件箱**，粘贴单个 YouTube 或哔哩哔哩视频链接；首次添加就会开始排队下载。播客客户端只需订阅一次 `<服务根地址>/inbox/feed.xml`。队列保存在 SQLite 中，服务重启会继续；只有 M4A 下载完整后才发布。相同视频不会重复发布，失败可在后台重试。
+
+- 支持 YouTube 的 watch、youtu.be、Shorts 和 live 视频链接，以及哔哩哔哩 BV/av 视频页（保留 `?p=N` 分 P）。请将短链跳转为视频页后再提交。播放列表、合集和任意网站地址不会入队。
+- 手动添加使用现有管理员登录，无需额外令牌。可打开 `/admin/inbox?url=<编码后的视频地址>` 预填表单，再点击「加入播客」。GET 不创建下载，避免链接预览和浏览器预取误触。
+- YouTube 使用项目支持的外部 `yt-dlp`（>= 2026.10.26），哔哩哔哩复用 `bilix`，两者都需要 `ffmpeg`；未配置认证时可下载公开视频。请只添加有权保存的内容，不绕过访问控制。单进程服务串行处理，失败原因可从后台运行日志查看。
+- 收件箱是公开的只读订阅，音频保存在服务工作目录的 `inbox-media/`，不会按播放列表的保留数量清理。不要把不宜公开的内容加入对外提供的服务。
+
+### 快捷 URL / 油猴一键添加
+
+如需无需后台登录的自动提交，为**服务进程**设置专用环境变量 `ANYCAST_INBOX_TOKEN`（至少 32 个字符；用 `openssl rand -hex 32` 生成），重启服务。它只能提交视频，不能管理后台；更换令牌并重启服务后，旧令牌即失效。切勿把令牌或后台密码放在 URL 里。
+
+对 `/api/inbox/add?url=<URL 编码后的视频地址>` 发 **POST**，使用 `Authorization: Bearer <专用令牌>`。例如（安装支持 `--url-query` 的 curl）：
+
+```sh
+curl -X POST --url-query 'url=https://www.youtube.com/watch?v=VIDEO_ID&list=EXAMPLE' \
+  -H "Authorization: Bearer $ANYCAST_INBOX_TOKEN" \
+  'https://pod.example.com/api/inbox/add'
+```
+
+成功返回 HTTP 202 和条目的 `id`、`source_url`、`status`。令牌未设置或不正确时返回 401；不支持的视频链接返回 422。重复请求返回原有状态（失败条目会重新入队）。
+
+1. 在浏览器启用 Tampermonkey，打开后台「视频收件箱 → 安装油猴脚本」（`/inbox/anycast.user.js`）。
+2. 在脚本菜单配置自己的 AnyCast **HTTPS 服务根地址**及专用令牌；本机开发可使用 `http://127.0.0.1:端口`。令牌保存在脚本管理器中，不要输入后台密码。
+3. 打开 YouTube 或哔哩哔哩视频页，点右下角「＋ 加入播客」。首次提交时 Tampermonkey 可能询问是否允许连接你的服务域名。脚本不在打开网页时自动提交。
+
 ## 管理后台
 
 默认凭据为 `admin / adminadmin`。服务配置中的 `0.0.0.0` 是监听地址，不能作为浏览器访问地址；本机请访问 `http://127.0.0.1:8001/admin`（端口以 `config.yaml` 为准）。首次使用后请立即在后台「设置 → 管理员密码」修改密码（至少 12 位），或通过环境变量设置初始密码：

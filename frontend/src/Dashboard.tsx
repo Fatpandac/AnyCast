@@ -17,7 +17,7 @@ import { describeSchedule, parseScheduleCron, scheduleCron, type Frequency } fro
 
 const selectClass = "h-9 w-full appearance-none rounded-md border border-input bg-transparent py-1 pl-3 pr-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 
-export function Dashboard({ openPodcast, openSettings }: { openPodcast: (name: string) => void; openSettings: () => void }) {
+export function Dashboard({ openPodcast, openSettings, openInbox }: { openInbox: () => void; openPodcast: (name: string) => void; openSettings: () => void }) {
   const [podcasts, setPodcasts] = useState<Podcast[]>([])
   const [usesDefaultPassword, setUsesDefaultPassword] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -149,6 +149,10 @@ export function Dashboard({ openPodcast, openSettings }: { openPodcast: (name: s
             <h1 className="text-xl font-semibold tracking-tight">AnyCast 管理后台</h1>
             <p className="text-sm text-muted-foreground">管理订阅源和下载计划</p>
           </div>
+          <Button asChild variant="outline"><a href="/admin/inbox" onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault(); openInbox()
+          }}>视频收件箱</a></Button>
           <Button variant="outline" onClick={openSettings}><Settings2 />设置</Button>
         </div>
       </header>
