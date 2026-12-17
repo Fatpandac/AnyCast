@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnyCast · 加入播客
 // @namespace    https://github.com/Fatpandac/AnyCast
-// @version      1.0.0
+// @version      1.1.0
 // @description  将当前 YouTube 或哔哩哔哩视频加入自己部署的 AnyCast 播客。
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -14,6 +14,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      *
 // @run-at       document-idle
+// @sandbox      DOM
 // @noframes
 // ==/UserScript==
 
@@ -22,6 +23,34 @@
   // The deployment host varies per installation. Only send requests to the origin explicitly configured here.
   const storage = "anycast-inbox";
   const buttonId = "anycast-inbox-button";
+  const profile = null /* install-profile */;
+  const pairKey = "anycast:pair-inbox";
+  const pairStatusKey = "anycast:pair-inbox-status";
+
+  async function pairInstallation() {
+    const currentUrl = new URL(location.href);
+    if (!profile || currentUrl.origin !== profile.origin ||
+        currentUrl.pathname !== profile.prefix + "/admin/inbox") return;
+    const started = Number(sessionStorage.getItem(pairKey));
+    const elapsed = Date.now() - started;
+    if (!started || elapsed < 0 || elapsed > 10 * 60 * 1000) return;
+    sessionStorage.removeItem(pairKey);
+    let status = "failed";
+    try {
+      const response = await fetch(profile.origin + profile.prefix + "/api/admin/inbox/tokens", {
+        method: "POST", mode: "same-origin", credentials: "same-origin",
+        cache: "no-store", redirect: "error", headers: { "X-AnyCast-Admin": "inbox-tokens" },
+      });
+      if (!response.ok) throw Error();
+      const { token } = await response.json();
+      if (typeof token !== "string" || !/^ac1_[0-9a-f]{24}_[A-Za-z0-9_-]{43}$/.test(token)) throw Error();
+      GM_setValue(storage, { ...profile, token });
+      status = "ready";
+    } catch {}
+    sessionStorage.setItem(pairStatusKey, status);
+    window.dispatchEvent(new Event("anycast:inbox-pairing"));
+  }
+
   let current = "";
   let button;
 
@@ -43,7 +72,8 @@
     GM_setValue(storage, value);
     return value;
   }
-  GM_registerMenuCommand("配置 AnyCast 服务与收件箱令牌", settings);
+  if (!profile) GM_registerMenuCommand("配置 AnyCast 服务与收件箱令牌", settings);
+  else void pairInstallation();
 
   function videoLink() {
     const u = new URL(location.href);
@@ -59,7 +89,11 @@
   }
 
   function send(link, el) {
-    const config = GM_getValue(storage, null) || settings();
+    const config = GM_getValue(storage, null) || (profile ? null : settings());
+    if (profile && (!config || config.origin !== profile.origin || (config.prefix || "") !== profile.prefix)) {
+      window.open(profile.origin + profile.prefix + "/admin/inbox", "_blank", "noopener,noreferrer");
+      return;
+    }
     if (!config) return;
     el.disabled = true;
     el.textContent = "正在提交…";
@@ -69,7 +103,7 @@
     };
     GM_xmlhttpRequest({
       method: "POST",
-      url: config.origin + "/api/inbox/add?url=" + encodeURIComponent(link),
+      url: config.origin + (config.prefix || "") + "/api/inbox/add?url=" + encodeURIComponent(link),
       headers: { Authorization: "Bearer " + config.token },
       anonymous: true, redirect: "error", fetch: true, timeout: 15000,
       onload: res => {
@@ -77,7 +111,7 @@
           let data;
           try { data = JSON.parse(res.responseText); } catch { update("响应无效，重试"); return; }
           update(({queued: "已加入队列", downloading: "正在下载", ready: "已在播客中"})[data.status] || "已提交");
-        } else if (res.status === 401) update("令牌无效，请在脚本菜单配置");
+        } else if (res.status === 401) update(profile ? "令牌已注销，请在后台重新安装" : "令牌无效，请在脚本菜单配置");
         else update("提交失败 (" + res.status + ")，重试");
       },
       onerror: () => update("连接失败，重试"),

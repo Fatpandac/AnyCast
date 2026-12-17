@@ -65,6 +65,13 @@ def init_database():
             published_at TEXT
         )"""
     )
+    c.execute(
+        """CREATE TABLE IF NOT EXISTS inbox_token (
+            id TEXT PRIMARY KEY,
+            digest TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        )"""
+    )
     # 视频元数据缓存。取「最新 N 集」要按发布时间排序，就得知道整个播放列表
     # 每一条的发布时间，而扁平列表不带发布时间，只能逐条解析。缓存之后，后续
     # 运行只需解析新出现的视频。视频 id 全局唯一，故不按播客分表。

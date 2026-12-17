@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import re
@@ -13,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from feedgen.feed import FeedGenerator
 
 from src import database, downloader
@@ -22,6 +24,7 @@ from src.admin import check_admin_request_origin, require_admin
 log = logging.getLogger(__name__)
 router = APIRouter()
 MEDIA_DIR = Path("inbox-media")
+NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 SUMMARY = "id, source_url, status, title, created_at"
 YOUTUBE_ID = r"[A-Za-z0-9_-]{11}"
 BILI_ID = r"(?:BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,17})"
@@ -150,13 +153,81 @@ async def admin_add(
     return enqueue(url)
 
 
+def _legacy_token() -> str:
+    value = os.getenv("ANYCAST_INBOX_TOKEN", "")
+    return value if len(value) >= 32 else ""
+
+
+def _managed_token_matches(raw: str) -> bool:
+    match = re.fullmatch(r"ac1_([0-9a-f]{24})_[A-Za-z0-9_-]{43}", raw)
+    if not match:
+        return False
+    with closing(database.inbox_connection()) as db:
+        row = db.execute(
+            "SELECT digest FROM inbox_token WHERE id=?", (match[1],)
+        ).fetchone()
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+    valid = secrets.compare_digest(digest, row["digest"] if row else "0" * 64)
+    return row is not None and valid
+
+
+def _check_token_mutation(request: Request) -> None:
+    check_admin_request_origin(request)
+    if (
+        request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}"
+        or request.headers.get("x-anycast-admin") != "inbox-tokens"
+    ):
+        raise HTTPException(403, "请在已登录的 AnyCast 后台完成令牌管理")
+
+
+@router.get("/api/admin/inbox/tokens")
+def list_tokens(_auth: None = Depends(require_admin)):
+    with closing(database.inbox_connection()) as db:
+        items = [
+            dict(row)
+            for row in db.execute(
+                "SELECT id, created_at FROM inbox_token ORDER BY created_at DESC, rowid DESC"
+            )
+        ]
+    return JSONResponse(
+        {"items": items, "legacy_env_enabled": bool(_legacy_token())}, headers=NO_STORE
+    )
+
+
+@router.post("/api/admin/inbox/tokens", status_code=201)
+def create_token(request: Request, _auth: None = Depends(require_admin)):
+    _check_token_mutation(request)
+    key = secrets.token_hex(12)
+    raw = f"ac1_{key}_{secrets.token_urlsafe(32)}"
+    with closing(database.inbox_connection()) as db, db:
+        row = db.execute(
+            "INSERT INTO inbox_token (id, digest) VALUES (?, ?) RETURNING created_at",
+            (key, hashlib.sha256(raw.encode()).hexdigest()),
+        ).fetchone()
+    return JSONResponse(
+        {"id": key, "created_at": row["created_at"], "token": raw},
+        status_code=201,
+        headers=NO_STORE,
+    )
+
+
+@router.delete("/api/admin/inbox/tokens/{key}", status_code=204)
+def revoke_token(key: str, request: Request, _auth: None = Depends(require_admin)):
+    _check_token_mutation(request)
+    with closing(database.inbox_connection()) as db, db:
+        db.execute("DELETE FROM inbox_token WHERE id=?", (key,))
+    return Response(status_code=204, headers=NO_STORE)
+
+
 @router.post("/api/inbox/add", status_code=202)
 async def quick_add(request: Request, url: str = Query(max_length=2048)):
-    expected = os.environ.get("ANYCAST_INBOX_TOKEN", "")
+    expected = _legacy_token()
     auth = request.headers.get("authorization", "")
-    if len(expected) < 32 or not secrets.compare_digest(
-        auth.encode(), ("Bearer " + expected).encode()
-    ):
+    raw = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else ""
+    legacy_ok = bool(expected) and secrets.compare_digest(
+        raw.encode(), expected.encode()
+    )
+    if not legacy_ok and not _managed_token_matches(raw):
         raise HTTPException(
             401, "请配置并使用收件箱专用令牌", headers={"WWW-Authenticate": "Bearer"}
         )
@@ -170,6 +241,47 @@ def userscript():
     return FileResponse(
         Path(__file__).with_name("anycast.user.js"), media_type="text/javascript"
     )
+
+
+@router.get("/inbox/install.user.js", include_in_schema=False)
+def install_userscript(request: Request):
+    # The script is site-specific but public, with no credentials or trust in a
+    # supplied target URL. The same-origin admin page authorizes pairing later.
+    origin = request.url
+    host = origin.hostname
+    if (
+        not host
+        or not re.fullmatch(
+            r"(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[A-Fa-f0-9:]+\])(?::[0-9]{1,5})?",
+            origin.netloc,
+        )
+        or any(
+            host.rstrip(".").lower() == n or host.rstrip(".").lower().endswith("." + n)
+            for n in ("youtube.com", "youtu.be", "bilibili.com", "b23.tv")
+        )
+        or not (
+            origin.scheme == "https"
+            or (origin.scheme == "http" and host in {"localhost", "127.0.0.1", "::1"})
+        )
+    ):
+        raise HTTPException(
+            400, "请从 HTTPS 地址访问 AnyCast；本机可使用 http://127.0.0.1"
+        )
+    prefix = str(request.scope.get("root_path", "")).rstrip("/")
+    if not re.fullmatch(r"(?:/[A-Za-z0-9_~-]+)*", prefix):
+        raise HTTPException(400, "AnyCast 反向代理路径无效")
+    base = {"origin": f"{origin.scheme}://{origin.netloc}", "prefix": prefix}
+    pattern_host = f"[{host}]" if ":" in host else host
+    script = Path(__file__).with_name("anycast.user.js").read_text(encoding="utf-8")
+    metadata = (
+        f"// @match        {origin.scheme}://{pattern_host}{prefix}/admin/inbox*\n"
+        f"// @connect      {pattern_host}\n"
+        "// @downloadURL  none\n"
+    )
+    script = script.replace("// @connect      *\n", metadata, 1).replace(
+        "null /* install-profile */", json.dumps(base), 1
+    )
+    return Response(script, media_type="text/javascript", headers=NO_STORE)
 
 
 def _xml_text(value: str) -> str:
