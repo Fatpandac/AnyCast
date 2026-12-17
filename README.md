@@ -23,7 +23,7 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 3. 打开 YouTube 或哔哩哔哩视频页，点击右下角「＋ 加入播客」。脚本仅向配对的 AnyCast 提交视频；打开视频页面不会自动提交。
 4. 在「设置 → 安全设置 → 收件箱令牌」可查看生成时间并注销。注销立即阻止该令牌继续提交，不影响已入队或已发布的内容；注销后请重新安装并配对脚本。
 
-若使用 HTTPS 反向代理，请保留原始 `Host` 并让 AnyCast 正确识别 `X-Forwarded-Proto`。浏览器必须使用与配对时一致的站点地址。
+使用 Cloudflare Tunnel 时，先在安全设置中绑定公开域名，详见下文。安装脚本与配对必须在绑定域名的同一已登录标签页完成。
 
 ### 快捷 URL / 旧版客户端
 
@@ -65,7 +65,14 @@ pnpm test
 pnpm build     # 生产文件输出到 src/admin_static
 ```
 
-管理后台支持 HTTP Basic 密码登录，也可在「设置 → Passkey 登录」填写并保存自己的 HTTPS 域名（例如 `https://example.com`），再用该域名打开后台注册 Passkey。注册前必须修改默认管理员密码。注册第一个 Passkey 后，通过 `/admin/login` 可使用设备验证登录；密码登录始终保留为恢复方式。更换或清空域名会移除已有 Passkey 并使 Passkey 会话失效，需要重新注册。反向代理必须保留原始 `Host` 头，且 Passkey 的注册及登录请求必须来自配置的 HTTPS 域名；多进程部署需要共享挑战存储（当前仅支持单 worker）。请妥善保管 `config.yaml`（其中保存 Passkey 公钥和会话签名密钥）。部署到公网时必须先替换默认密码，并放在 HTTPS 反向代理后，不要通过明文 HTTP 传输密码。使用默认密码时，后台会显示警告；虽然也能编辑 Cookie 文件，但已知默认密码的任何人都可能读取其中的敏感凭据。
+### Cloudflare Tunnel 和绑定域名
+
+1. 在 AnyCast「设置 → 安全设置 → 绑定域名」填 Tunnel 对外的 HTTPS 地址，例如 `https://pod.example.com`。仅填协议、域名和可选端口，不加路径、查询参数或账号。保存后立即生效，不修改服务的局域网监听地址、Cloudflare Tunnel 或 DNS。
+2. Tunnel 的公开主机名应指向已经运行的 AnyCast HTTP 地址。请保留原始 `Host`，不要把 Cloudflare 的 `HTTP Host Header` 覆盖为局域网 IP 或 localhost。绑定后，Passkey 和脚本根据设置中的 HTTPS Origin 识别外部地址；不会用客户端自报的转发头当作授权依据。参见 [Cloudflare Tunnel 原站参数](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/)。
+3. 在绑定域名登录，再到「安全设置 → Passkey 登录」注册（先改默认密码），或到视频收件箱安装油猴脚本。局域网后台里的域名入口会把你带到对应公网页面；Passkey 不会在局域网页面发起。油猴菜单的「打开视频收件箱」和提交请求会使用安装时配对的域名。换域名后请重新安装并配对；旧脚本不会自动把令牌发往新站点。收件箱的 RSS 和音频链接也使用绑定域名。
+4. 更换或清空域名会使旧 Passkey 会话失效，密码登录（`/admin/basic`）始终可用。不同主机名要重新注册；原主机名的 Passkey 不会被删除，切换回去可继续使用。只改同一主机的端口不必重注册，但要重新登录。多进程部署仍需共享挑战存储（当前 Passkey 仅支持单 worker）。
+
+配置以 `admin.public_origin` 为准，缺少该字段时沿用旧的 `admin.passkey_origin`；明确留空会取消绑定。未绑定时收件箱保留原来的本机回环 HTTP／HTTPS 安装路径，旧版环境变量令牌和手动配置脚本不受影响。公网部署请先替换默认密码并启用 HTTPS。`config.yaml` 里包含 Passkey 公钥、会话签名密钥以及用户的其他配置，请勿公开。
 
 ## 应用更新
 

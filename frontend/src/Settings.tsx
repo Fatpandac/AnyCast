@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ArrowLeft, LoaderCircle, Save } from "lucide-react"
 
-import { changeAdminPassword, getCookieFile, getRuntimeLog, getSettings, saveCookieFile, savePasskeyOrigin, saveSettings, type Settings } from "@/api"
+import { changeAdminPassword, getCookieFile, getRuntimeLog, getSettings, saveCookieFile, savePublicOrigin, saveSettings, type Settings } from "@/api"
 import { registerPasskey } from "@/passkeys"
 import { ApplicationUpdates } from "@/Updates"
 import { InboxTokens } from "@/InboxTokens"
@@ -187,11 +187,12 @@ export function SettingsPage({ goBack }: { goBack: () => void }) {
 
   async function saveOrigin() {
     const origin = passkeyOrigin.trim()
-    if (passkeyCount && origin !== configuredOrigin && !window.confirm("更换域名会删除已注册的 Passkey 并使 Passkey 登录失效，确定继续吗？")) return
+    const confirmChange = passkeyCount > 0 && origin.replace(/\/$/, "") !== configuredOrigin
+    if (confirmChange && !window.confirm("更换或清空域名会退出当前 Passkey 会话。原 Passkey 会保留；切换到不同主机名后，请用密码登录并重新注册。确定继续吗？")) return
     setPasskeyError("")
     setPasskeyBusy(true)
     try {
-      const result = await savePasskeyOrigin(origin)
+      const result = await savePublicOrigin(origin, confirmChange)
       setPasskeyOrigin(result.passkey_origin)
       setConfiguredOrigin(result.passkey_origin)
       setPasskeyCount(result.passkey_count)
@@ -319,14 +320,18 @@ export function SettingsPage({ goBack }: { goBack: () => void }) {
             </Dialog>
           </div>
           <div className="grid gap-3 border-t py-4">
-            <div><p className="font-medium">Passkey 登录</p><p className="text-sm text-muted-foreground">先保存此后台的 HTTPS 域名，再通过该域名打开本页面注册。密码登录仍可用于恢复。</p></div>
+            <div><h3 className="font-medium">绑定域名</h3><p className="text-sm text-muted-foreground">填入 Cloudflare Tunnel 对外的 HTTPS 地址。Passkey、油猴安装和收件箱链接都会使用这个域名。</p></div>
             <div className="flex flex-wrap items-end gap-3">
-              <div className="grid min-w-0 flex-1 gap-2"><Label htmlFor="passkey-origin">Passkey 登录域名</Label><Input id="passkey-origin" type="url" placeholder="https://example.com" value={passkeyOrigin} onChange={(event) => setPasskeyOrigin(event.target.value)} /></div>
-              <Button type="button" variant="outline" disabled={passkeyBusy} onClick={() => void saveOrigin()}>保存登录域名</Button>
+              <div className="grid min-w-0 flex-1 gap-2"><Label htmlFor="public-origin" className="sr-only">绑定域名</Label><Input id="public-origin" type="url" placeholder="https://pod.example.com" value={passkeyOrigin} onChange={(event) => setPasskeyOrigin(event.target.value)} /></div>
+              <Button type="button" variant="outline" disabled={passkeyBusy} onClick={() => void saveOrigin()}>保存绑定域名</Button>
             </div>
+            <p className="text-sm text-muted-foreground">可留空，不改变服务监听地址。更换域名后，已安装的油猴脚本需重新配对。</p>
+          </div>
+          <div className="grid gap-3 border-t py-4">
+            <div><h3 className="font-medium">Passkey 登录</h3><p className="text-sm text-muted-foreground">请通过上方绑定的域名注册。密码登录仍可用于恢复。</p></div>
             {configuredOrigin && passkeyOrigin === configuredOrigin && window.location.origin === configuredOrigin &&
               <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={passkeyBusy || !("credentials" in navigator)} onClick={() => void enrollPasskey()}>{passkeyBusy && <LoaderCircle className="animate-spin" />}注册 Passkey</Button><span className="text-sm text-muted-foreground">已注册 {passkeyCount} 个</span>{passkeyCount > 0 && <a href="/admin/login" className="text-sm underline">使用 Passkey 登录</a>}</div>}
-            {configuredOrigin && window.location.origin !== configuredOrigin && <p className="text-sm text-muted-foreground">请用 {configuredOrigin}/admin/settings 访问后注册；反向代理需保留 Host 请求头。</p>}
+            {configuredOrigin && window.location.origin !== configuredOrigin && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">当前地址不是绑定域名，请在新页面登录后注册。</p><Button asChild variant="outline"><a href={configuredOrigin + "/admin/settings"}>前往绑定域名注册</a></Button></div>}
             {passkeyError && <Alert role="alert" className="border-destructive/40 bg-destructive/5 text-destructive"><AlertDescription>{passkeyError}</AlertDescription></Alert>}
           </div>
           <InboxTokens />

@@ -10,7 +10,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from subprocess import SubprocessError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
@@ -27,6 +27,7 @@ from feedgen.feed import FeedGenerator
 from httpx import HTTPError as HTTPClientError
 from src.admin import (
     CookieFilePayload,
+    browser_origin,
     PasswordPayload,
     PodcastPayload,
     SettingsPayload,
@@ -44,6 +45,8 @@ from src.config import (
     get_admin_cookie_file,
     get_admin_password_hash,
     get_passkey_config,
+    get_public_origin,
+    normalize_public_origin,
     update_passkey_origin,
     get_config,
     remove_podcast,
@@ -584,35 +587,43 @@ async def admin_remove_podcast(
 
 
 class PasskeyOriginPayload(BaseModel):
-    origin: str
+    origin: str = Field(max_length=320)
+    confirm_change: bool = False
 
     @field_validator("origin")
     @classmethod
     def validate_origin(cls, value: str) -> str:
-        if not value:
-            return value
-        parsed = urlsplit(value.rstrip("/"))
-        host = parsed.hostname or ""
-        if (
-            parsed.scheme != "https"
-            or not host
-            or "." not in host
-            or parsed.username
-            or parsed.password
-            or ":" in parsed.netloc
-            or parsed.path not in ("", "/")
-            or parsed.query
-            or parsed.fragment
-            or value.count("/") > 3
-            or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789.-" for c in host)
-        ):
-            raise ValueError("请输入完整的 HTTPS 域名，不包含路径或参数")
-        return f"https://{host}"
+        return normalize_public_origin(value)
 
 
 class PasskeyCredentialPayload(BaseModel):
     challenge: str = Field(min_length=32, max_length=256)
     credential: dict
+
+
+@app.get("/api/public-origin", include_in_schema=False)
+async def public_origin_settings(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"public_origin": get_public_origin()}
+
+
+@app.put("/api/admin/settings/public-origin")
+async def admin_public_origin(
+    payload: PasskeyOriginPayload,
+    request: Request,
+    _auth: None = Depends(require_admin),
+):
+    check_admin_request_origin(request)
+    if (
+        request.headers.get("origin") != browser_origin(request)
+        or request.headers.get("x-anycast-admin") != "public-origin"
+    ):
+        raise HTTPException(403, "请在已登录的 AnyCast 后台绑定域名")
+    try:
+        update_passkey_origin(payload.origin, confirm_change=payload.confirm_change)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return get_admin_settings()["admin"]
 
 
 @app.put("/api/admin/settings/passkey-origin")
@@ -689,7 +700,10 @@ async def admin_basic(
                 401, "请使用管理员密码登录", headers={"WWW-Authenticate": "Basic"}
             ) from exc
         raise
-    return RedirectResponse("/admin", status_code=303)
+    destination = (
+        "/admin/inbox" if request.query_params.get("next") == "inbox" else "/admin"
+    )
+    return RedirectResponse(destination, status_code=303)
 
 
 @app.get("/admin", include_in_schema=False)
@@ -704,7 +718,8 @@ async def admin_spa(
         except HTTPException as exc:
             if exc.status_code != 401 or not get_passkey_config().get("passkeys"):
                 raise
-            return RedirectResponse("/admin/login", status_code=303)
+            suffix = "?next=inbox" if request.url.path == "/admin/inbox" else ""
+            return RedirectResponse("/admin/login" + suffix, status_code=303)
     if not _admin_index.exists():
         raise HTTPException(
             status_code=503,

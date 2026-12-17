@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react"
 import { request } from "@/api"
+import { usePublicOrigin } from "@/publicOrigin"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,8 +19,11 @@ export function Inbox({ goBack }: {goBack: () => void}) {
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [listError, setListError] = useState("")
+  const { origin: publicOrigin, failed: publicOriginFailed } = usePublicOrigin()
   const [pairing, setPairing] = useState(() => sessionStorage.getItem("anycast:pair-inbox-status") ?? "")
   const prefix = location.pathname.endsWith("/admin/inbox") ? location.pathname.slice(0, -"/admin/inbox".length) : ""
+  const onBoundOrigin = !publicOrigin || publicOrigin === location.origin
+  const feed = prefix + "/inbox/feed.xml"
 
   useEffect(() => {
     const update = () => setPairing(sessionStorage.getItem("anycast:pair-inbox-status") ?? "")
@@ -94,14 +98,17 @@ export function Inbox({ goBack }: {goBack: () => void}) {
         {message && <p role="status" className="text-sm">{message}</p>}
         {error && <Alert role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <p className="flex flex-wrap gap-4 text-sm underline">
-          <a href="/inbox/feed.xml">订阅固定 RSS</a>
-          <a href={prefix + "/inbox/install.user.js"} target="_blank" rel="noopener noreferrer" onClick={beginInstall}>安装油猴脚本</a>
+          <a href={(publicOrigin || "") + feed}>订阅固定 RSS</a>
+          {publicOrigin !== null && (onBoundOrigin ?
+            <a href={prefix + "/inbox/install.user.js"} target="_blank" rel="noopener noreferrer" onClick={beginInstall}>安装油猴脚本</a> :
+            <a href={publicOrigin + prefix + "/admin/inbox"}>前往绑定域名安装油猴脚本</a>)}
           <a href={prefix + "/admin/settings#inbox-token-title"}>管理令牌</a>
         </p>
+        {publicOriginFailed && <p role="alert" className="text-sm">无法读取绑定域名，刷新后再安装脚本。</p>}
         {pairing === "pending" && <p role="status" className="text-sm">在 Tampermonkey 确认安装后返回此页，即可自动配置。如果未完成，刷新此页一次。</p>}
         {pairing === "ready" && <p role="status" className="text-sm">脚本已配置，可在 YouTube 或 B 站视频页加入播客。</p>}
         {pairing === "failed" && <p role="alert" className="text-sm">配置未完成。请确认后台已登录，再点击「安装油猴脚本」。</p>}
-        <p className="break-all text-xs text-muted-foreground">播客客户端订阅地址：{location.origin}/inbox/feed.xml</p>
+        <p className="break-all text-xs text-muted-foreground">播客客户端订阅地址：{(publicOrigin || location.origin) + feed}</p>
       </CardContent>
     </Card>
     <Card><CardHeader><CardTitle>最近提交</CardTitle><CardDescription>队列每 5 秒刷新；失败后可重试，原因见运行日志。</CardDescription></CardHeader>

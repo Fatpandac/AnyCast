@@ -68,13 +68,13 @@ it("loads older lines on scroll and appends live lines without moving the reader
 it("configures HTTPS domain and offers passkey registration only on that domain", async () => {
   window.history.replaceState({}, "", "/admin/settings")
   const fetch = vi.fn((url: string, options?: RequestInit) => Promise.resolve({ ok: true, json: () => Promise.resolve(
-    url.endsWith("/passkey-origin") ? { passkey_origin: "https://example.com", passkey_count: 0 } : { ...settings, admin: { passkey_origin: "", passkey_count: 0 } },
+    url.endsWith("/public-origin") ? { passkey_origin: "https://example.com", passkey_count: 0 } : { ...settings, admin: { passkey_origin: "", passkey_count: 0 } },
   ) } as Response))
   vi.stubGlobal("fetch", fetch)
   render(<App />)
-  fireEvent.change(await screen.findByLabelText("Passkey 登录域名"), { target: { value: "https://example.com" } })
-  fireEvent.click(screen.getByRole("button", { name: "保存登录域名" }))
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/admin/settings/passkey-origin", expect.objectContaining({
+  fireEvent.change(await screen.findByLabelText("绑定域名"), { target: { value: "https://example.com" } })
+  fireEvent.click(screen.getByRole("button", { name: "保存绑定域名" }))
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/admin/settings/public-origin", expect.objectContaining({
     method: "PUT", body: JSON.stringify({ origin: "https://example.com" }),
   })))
   expect(screen.queryByRole("button", { name: "注册 Passkey" })).not.toBeInTheDocument()
@@ -90,7 +90,7 @@ it("offers registration and login links on the configured origin after enrollmen
   expect(screen.getByRole("link", { name: "使用 Passkey 登录" })).toHaveAttribute("href", "/admin/login")
 })
 
-it("does not remove registered passkeys without confirmation", async () => {
+it("does not switch a domain with registered passkeys without confirmation", async () => {
   window.history.replaceState({}, "", "/admin/settings")
   const fetch = vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(
     url.endsWith("/settings") ? { ...settings, admin: { passkey_origin: "https://example.com", passkey_count: 2 } } : settings,
@@ -98,10 +98,10 @@ it("does not remove registered passkeys without confirmation", async () => {
   vi.stubGlobal("fetch", fetch)
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false)
   render(<App />)
-  fireEvent.change(await screen.findByLabelText("Passkey 登录域名"), { target: { value: "https://new.example.com" } })
-  fireEvent.click(screen.getByRole("button", { name: "保存登录域名" }))
+  fireEvent.change(await screen.findByLabelText("绑定域名"), { target: { value: "https://new.example.com" } })
+  fireEvent.click(screen.getByRole("button", { name: "保存绑定域名" }))
   expect(confirm).toHaveBeenCalled()
-  expect(fetch).not.toHaveBeenCalledWith("/api/admin/settings/passkey-origin", expect.anything())
+  expect(fetch).not.toHaveBeenCalledWith("/api/admin/settings/public-origin", expect.anything())
   confirm.mockRestore()
 })
 

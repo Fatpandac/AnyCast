@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnyCast · 加入播客
 // @namespace    https://github.com/Fatpandac/AnyCast
-// @version      1.1.0
+// @version      1.2.0
 // @description  将当前 YouTube 或哔哩哔哩视频加入自己部署的 AnyCast 播客。
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -72,6 +72,11 @@
     GM_setValue(storage, value);
     return value;
   }
+  function openInbox() {
+    const site = profile || GM_getValue(storage, null);
+    if (site) window.open(site.origin + (site.prefix || "") + "/admin/inbox", "_blank", "noopener,noreferrer");
+  }
+  GM_registerMenuCommand("打开视频收件箱", openInbox);
   if (!profile) GM_registerMenuCommand("配置 AnyCast 服务与收件箱令牌", settings);
   else void pairInstallation();
 
@@ -91,7 +96,7 @@
   function send(link, el) {
     const config = GM_getValue(storage, null) || (profile ? null : settings());
     if (profile && (!config || config.origin !== profile.origin || (config.prefix || "") !== profile.prefix)) {
-      window.open(profile.origin + profile.prefix + "/admin/inbox", "_blank", "noopener,noreferrer");
+      openInbox();
       return;
     }
     if (!config) return;

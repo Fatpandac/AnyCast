@@ -69,9 +69,11 @@ export function changeAdminPassword(current_password: string, new_password: stri
   })
 }
 
-export function savePasskeyOrigin(origin: string) {
-  return request<{ passkey_origin: string; passkey_count: number }>("/api/admin/settings/passkey-origin", {
-    method: "PUT", body: JSON.stringify({ origin }),
+export function savePublicOrigin(origin: string, confirmChange: boolean) {
+  return request<{ passkey_origin: string; passkey_count: number }>("/api/admin/settings/public-origin", {
+    method: "PUT",
+    headers: { "X-AnyCast-Admin": "public-origin" },
+    body: JSON.stringify({ origin, ...(confirmChange ? { confirm_change: true } : {}) }),
   })
 }
 

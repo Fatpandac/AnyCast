@@ -35,3 +35,20 @@ it("pairs only when a trusted admin tab requested it, then stores the secret onl
   run(host + "/cast/admin/inbox")
   expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+it("uses the bound profile for the inbox menu instead of stale storage or the video page", () => {
+  const code = readFileSync(resolve(process.cwd(), "src/anycast.user.js"), "utf8")
+    .replace("null /* install-profile */", JSON.stringify({ origin: "https://pod.example:8443", prefix: "" }))
+  const menu = new Map<string, () => void>()
+  const open = vi.fn()
+  const outbound = vi.fn()
+  new Function("window", "location", "GM_getValue", "GM_registerMenuCommand", "GM_xmlhttpRequest", "setInterval", code)(
+    { open, addEventListener: vi.fn() }, new URL("https://www.youtube.com/watch?v=abcdefghij1"),
+    () => ({ origin: "https://old.example", token: "not-used" }),
+    (label: string, handler: () => void) => menu.set(label, handler), outbound, vi.fn(),
+  )
+  menu.get("打开视频收件箱")?.()
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledWith("https://pod.example:8443/admin/inbox", "_blank", "noopener,noreferrer")
+  expect(outbound).not.toHaveBeenCalled()
+})

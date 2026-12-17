@@ -4,6 +4,8 @@ from apscheduler.executors.base import logging
 from pathlib import Path
 import hashlib
 import os
+import re
+from urllib.parse import urlsplit
 import tempfile
 import threading
 import yaml
@@ -120,6 +122,51 @@ def update_admin_password_hash(previous_hash: str | None, password_hash: str) ->
         _write_config(config)
 
 
+def normalize_public_origin(value: str) -> str:
+    """Canonical HTTPS origin with a WebAuthn-compatible DNS hostname."""
+    value = value.strip()
+    if not value:
+        return ""
+    msg = "请输入完整的 HTTPS 域名（可选端口，不含路径、参数或账号）"
+    match = re.fullmatch(
+        r"https://([a-z0-9.-]{1,253})(?::([0-9]{1,5}))?/?", value, re.I | re.ASCII
+    )
+    if not match:
+        raise ValueError(msg)
+    host = match[1].lower()
+    labels = host.split(".")
+    if (
+        len(labels) < 2
+        or not labels[-1][:1].isalpha()
+        or any(
+            not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+            for label in labels
+        )
+        or any(
+            host == name or host.endswith("." + name)
+            for name in ("youtube.com", "youtu.be", "bilibili.com", "b23.tv")
+        )
+    ):
+        raise ValueError(msg)
+    port = int(match[2]) if match[2] is not None else 443
+    if not 1 <= port <= 65535:
+        raise ValueError(msg)
+    return f"https://{host}" + (f":{port}" if port != 443 else "")
+
+
+def _public_origin(admin: dict) -> str:
+    # An explicitly empty setting overrides the legacy passkey-only setting.
+    raw = admin.get("public_origin", admin.get("passkey_origin")) or ""
+    try:
+        return normalize_public_origin(raw) if isinstance(raw, str) else ""
+    except ValueError:
+        return ""
+
+
+def get_public_origin() -> str:
+    return get_passkey_config()["passkey_origin"]
+
+
 def get_admin_settings() -> dict:
     config = get_config()
     server = config.get("server") or {}
@@ -134,7 +181,7 @@ def get_admin_settings() -> dict:
             "cookies_from_browser": youtube.get("cookies_from_browser") or "",
         },
         "admin": {
-            "passkey_origin": (config.get("admin") or {}).get("passkey_origin") or "",
+            "passkey_origin": _public_origin(config.get("admin") or {}),
             "passkey_count": len((config.get("admin") or {}).get("passkeys") or []),
         },
     }
@@ -157,19 +204,39 @@ def update_admin_settings(server: ServerConfig, youtube: YouTubeConfig) -> None:
 
 def get_passkey_config() -> dict:
     with open(__get_config_file(), "r", encoding="utf-8") as f:
-        return (yaml.safe_load(f).get("admin") or {}).copy()
+        admin = dict(yaml.safe_load(f).get("admin") or {})
+        return {**admin, "passkey_origin": _public_origin(admin)}
 
 
-def update_passkey_origin(origin: str) -> None:
+def update_passkey_origin(origin: str, *, confirm_change: bool = True) -> None:
     with _config_lock:
         with open(__get_config_file(), "r", encoding="utf-8") as f:
             config = yaml.safe_load(f)
         admin = dict(config.get("admin") or {})
-        if admin.get("passkey_origin", "") != origin:
-            # A credential is bound to its RP ID; never keep it after changing the domain.
-            admin.pop("passkeys", None)
+        previous = _public_origin(admin)
+        if previous != origin:
+            keys = admin.get("passkeys") or []
+            if keys and not confirm_change:
+                raise ValueError("更改绑定域名会退出当前 Passkey 会话，请确认后再保存")
+            old_rp = urlsplit(previous).hostname
+            new_rp = urlsplit(origin).hostname
+            if old_rp != new_rp:
+                archived = dict(admin.get("passkeys_by_rp") or {})
+                if old_rp and keys:
+                    archived[old_rp] = keys
+                keys = archived.pop(new_rp, []) if new_rp else []
+                admin["passkeys_by_rp"] = archived
+                admin.pop("passkeys", None)
+                if keys:
+                    admin["passkeys"] = keys
+            # Rotate the signer, including when a previous domain is re-enabled.
             admin.pop("passkey_secret", None)
-        admin["passkey_origin"] = origin
+            if keys:
+                admin["passkey_secret"] = os.urandom(32).hex()
+        admin["public_origin"] = origin
+        admin["passkey_origin"] = (
+            origin  # Keep the old configuration key usable on rollback.
+        )
         config["admin"] = admin
         _write_config(config)
 
@@ -179,7 +246,7 @@ def add_passkey(origin: str, credential: dict) -> None:
         with open(__get_config_file(), "r", encoding="utf-8") as f:
             config = yaml.safe_load(f)
         admin = dict(config.get("admin") or {})
-        if admin.get("passkey_origin") != origin:
+        if _public_origin(admin) != origin:
             raise ValueError("域名已更改，请重新开始注册")
         keys = list(admin.get("passkeys") or [])
         if any(item["id"] == credential["id"] for item in keys):
@@ -197,7 +264,7 @@ def update_passkey_counter(
         with open(__get_config_file(), "r", encoding="utf-8") as f:
             config = yaml.safe_load(f)
         admin = config.get("admin") or {}
-        if admin.get("passkey_origin") != origin:
+        if _public_origin(admin) != origin:
             raise ValueError("域名已更改")
         for key in admin.get("passkeys") or []:
             if key["id"] == credential_id and key["sign_count"] == old_count:

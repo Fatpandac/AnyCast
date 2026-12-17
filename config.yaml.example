@@ -2,9 +2,10 @@ server:
   host: 0.0.0.0
   port: 8000
 
-# 可在后台「设置 → Passkey 登录」填写自己的 HTTPS 域名并注册；这里不预设实际域名。
+# 在后台「设置 → 安全设置 → 绑定域名」填写外部 HTTPS 地址。这里不预设实际域名。
+# 优先读取 public_origin，未设置该字段时沿用旧版 passkey_origin。
 # admin:
-#   passkey_origin: https://example.com
+#   public_origin: https://pod.example.com
 
 # YouTube 下载器独立于项目 Python 环境，执行前会检查外部命令和版本。
 # youtube:

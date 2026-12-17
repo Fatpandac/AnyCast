@@ -158,6 +158,16 @@ def require_admin(
         )
 
 
+def browser_origin(request: Request, public_origin: str | None = None) -> str:
+    """Use configured HTTPS identity for its exact Host, not forwarded headers."""
+    from src.config import get_public_origin
+
+    chosen = get_public_origin() if public_origin is None else public_origin
+    if chosen and request.headers.get("host") == urlsplit(chosen).netloc:
+        return chosen
+    return f"{request.url.scheme}://{request.url.netloc}"
+
+
 def check_admin_request_origin(
     request: Request, *, allow_during_update: bool = False
 ) -> None:

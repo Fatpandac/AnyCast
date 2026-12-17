@@ -15,11 +15,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from feedgen.feed import FeedGenerator
 
 from src import database, downloader
-from src.admin import check_admin_request_origin, require_admin
+from src.admin import browser_origin, check_admin_request_origin, require_admin
+from src.config import get_public_origin
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -171,10 +172,14 @@ def _managed_token_matches(raw: str) -> bool:
     return row is not None and valid
 
 
-def _check_token_mutation(request: Request) -> None:
+def _check_token_mutation(request: Request, *, pairing: bool = False) -> None:
     check_admin_request_origin(request)
+    bound = get_public_origin()
+    expected = browser_origin(request, bound)
+    if pairing and bound and expected != bound:
+        raise HTTPException(403, "请在绑定域名的 AnyCast 后台安装并配对脚本")
     if (
-        request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}"
+        request.headers.get("origin") != expected
         or request.headers.get("x-anycast-admin") != "inbox-tokens"
     ):
         raise HTTPException(403, "请在已登录的 AnyCast 后台完成令牌管理")
@@ -196,7 +201,7 @@ def list_tokens(_auth: None = Depends(require_admin)):
 
 @router.post("/api/admin/inbox/tokens", status_code=201)
 def create_token(request: Request, _auth: None = Depends(require_admin)):
-    _check_token_mutation(request)
+    _check_token_mutation(request, pairing=True)
     key = secrets.token_hex(12)
     raw = f"ac1_{key}_{secrets.token_urlsafe(32)}"
     with closing(database.inbox_connection()) as db, db:
@@ -247,7 +252,13 @@ def userscript():
 def install_userscript(request: Request):
     # The script is site-specific but public, with no credentials or trust in a
     # supplied target URL. The same-origin admin page authorizes pairing later.
-    origin = request.url
+    bound = get_public_origin()
+    expected = browser_origin(request, bound)
+    if bound and expected != bound:
+        return RedirectResponse(
+            bound + "/admin/inbox", status_code=303, headers=NO_STORE
+        )
+    origin = urlsplit(expected)
     host = origin.hostname
     if (
         not host
@@ -296,11 +307,17 @@ def _xml_text(value: str) -> str:
 def inbox_feed(request: Request):
     feed = FeedGenerator()
     feed.load_extension("podcast")
-    feed.id(str(request.url_for("inbox_feed")))
+    bound = get_public_origin()
+
+    def link(name: str, **params: str) -> str:
+        url = request.url_for(name, **params)
+        return bound + url.path if bound else str(url)
+
+    feed.id(link("inbox_feed"))
     feed.title("AnyCast 视频收件箱")
     feed.description("从 YouTube 和哔哩哔哩收藏的音频")
-    feed.link(href=str(request.url_for("inbox_feed")), rel="self")
-    feed.link(href=str(request.base_url))
+    feed.link(href=link("inbox_feed"), rel="self")
+    feed.link(href=bound + request.base_url.path if bound else str(request.base_url))
     with closing(database.inbox_connection()) as db:
         for row in db.execute(
             "SELECT * FROM inbox_item WHERE status='ready' ORDER BY published_at, rowid"
@@ -316,7 +333,7 @@ def inbox_feed(request: Request):
             entry.description(_xml_text(row["description"]) or row["source_url"])
             entry.link(href=row["source_url"])
             entry.enclosure(
-                str(request.url_for("inbox_audio", key=row["id"])),
+                link("inbox_audio", key=row["id"]),
                 str(size),
                 "audio/mp4",
             )
