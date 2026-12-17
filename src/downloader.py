@@ -209,11 +209,12 @@ def _isolated_cookiefile(options: dict):
         yield {**options, "cookiefile": str(replica)}
 
 
-def _extract_youtube_info(url: str, download: bool, options: dict) -> dict:
+def _extract_youtube_info(
+    url: str, download: bool, options: dict, *, job: str = ""
+) -> dict:
     with _isolated_cookiefile(options) as opts:
-        return ytdlp.extract_info(
-            url, download, opts, get_config().get("youtube", {}), _cancel_downloads
-        )
+        args = (url, download, opts, get_config().get("youtube", {}), _cancel_downloads)
+        return ytdlp.extract_info(*args, job=job) if job else ytdlp.extract_info(*args)
 
 
 def _detail_semaphore() -> asyncio.Semaphore:
@@ -814,7 +815,7 @@ def _download_inbox_youtube(url: str, key: str, folder: Path) -> tuple[str, str]
         }
         if _is_youtube_url(url):
             options.update(_youtube_base_options())
-        info = _extract_youtube_info(url, True, options)
+        info = _extract_youtube_info(url, True, options, job=f"收件箱 {key}")
         audio = Path(tmp) / "audio.m4a"
         if not audio.is_file() or not audio.stat().st_size:
             raise RuntimeError("未生成完整的 M4A 文件")

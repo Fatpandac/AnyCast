@@ -62,9 +62,20 @@ def init_database():
             title TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            published_at TEXT
+            published_at TEXT,
+            attempt INTEGER NOT NULL DEFAULT 0,
+            failure_code TEXT NOT NULL DEFAULT ''
         )"""
     )
+    inbox_columns = {row[1] for row in c.execute("PRAGMA table_info(inbox_item)")}
+    if "attempt" not in inbox_columns:
+        c.execute(
+            "ALTER TABLE inbox_item ADD COLUMN attempt INTEGER NOT NULL DEFAULT 0"
+        )
+    if "failure_code" not in inbox_columns:
+        c.execute(
+            "ALTER TABLE inbox_item ADD COLUMN failure_code TEXT NOT NULL DEFAULT ''"
+        )
     c.execute(
         """CREATE TABLE IF NOT EXISTS inbox_token (
             id TEXT PRIMARY KEY,

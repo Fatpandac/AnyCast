@@ -28,6 +28,14 @@ _last_update_attempt: dict[str, float] = {}
 _update_error: str | None = None
 
 
+class DownloadCommandError(RuntimeError):
+    def __init__(self, message: str, *, cookies_expired: bool = False):
+        super().__init__(f"yt-dlp 执行失败：{message}")
+        match = re.search(r"\bHTTP Error ([1-5]\d\d)\b", message, flags=re.I)
+        self.http_status = int(match[1]) if match else None
+        self.cookies_expired = cookies_expired
+
+
 def get_update_error() -> str | None:
     return _update_error
 
@@ -275,6 +283,8 @@ def extract_info(
     options: dict,
     settings: YouTubeConfig,
     stop: threading.Event,
+    *,
+    job: str = "",
 ) -> dict:
     args = _options_to_args(options)
     with (
@@ -302,6 +312,7 @@ def extract_info(
         if stop.is_set():
             raise RuntimeError("yt-dlp 操作已取消")
         last_error: list[str] = []
+        cookies_expired = False
         with (
             result_path.open("w+", encoding="utf-8") as output,
             subprocess.Popen(
@@ -316,7 +327,10 @@ def extract_info(
             ) as process,
         ):
 
+            label = job or ("订阅下载" if download else "视频详情")
+
             def read_log():
+                nonlocal cookies_expired
                 stream = process.stdout if download else process.stderr
                 assert stream is not None
                 for raw in stream:
@@ -330,7 +344,12 @@ def extract_info(
                     )
                     if level == logging.ERROR:
                         last_error[:] = [line]
-                    log.log(level, "%s", line)
+                    if (
+                        level == logging.WARNING
+                        and "cookies are no longer valid" in line.lower()
+                    ):
+                        cookies_expired = True
+                    log.log(level, "[%s pid=%s] %s", label, process.pid, line)
 
             reader = threading.Thread(target=read_log, daemon=True)
             reader.start()
@@ -353,7 +372,7 @@ def extract_info(
                 )
                 if "No space left on device" in message:
                     raise OSError(errno.ENOSPC, message)
-                raise RuntimeError(f"yt-dlp 执行失败：{message}")
+                raise DownloadCommandError(message, cookies_expired=cookies_expired)
         raw = result_path.read_text(encoding="utf-8").strip()
         if not raw and not download and options.get("ignoreerrors"):
             return {}

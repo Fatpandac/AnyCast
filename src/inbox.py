@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from feedgen.feed import FeedGenerator
 
-from src import database, downloader
+from src import database, downloader, ytdlp
 from src.admin import browser_origin, check_admin_request_origin, require_admin
 from src.config import get_public_origin
 
@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 MEDIA_DIR = Path("inbox-media")
 NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-SUMMARY = "id, source_url, status, title, created_at"
+SUMMARY = "id, source_url, status, title, created_at, attempt, failure_code"
 YOUTUBE_ID = r"[A-Za-z0-9_-]{11}"
 BILI_ID = r"(?:BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,17})"
 
@@ -71,7 +71,7 @@ def enqueue(url: str) -> dict:
     with closing(database.inbox_connection()) as db, db:
         db.execute(
             """INSERT INTO inbox_item (id, source_url) VALUES (?, ?)
-               ON CONFLICT(id) DO UPDATE SET status='queued' WHERE status='failed'""",
+               ON CONFLICT(id) DO UPDATE SET status='queued', failure_code='' WHERE status='failed'""",
             (key, source),
         )
         return dict(
@@ -83,37 +83,48 @@ def enqueue(url: str) -> dict:
 
 def _claim() -> dict | None:
     with closing(database.inbox_connection()) as db, db:
-        db.execute("BEGIN IMMEDIATE")
         item = db.execute(
-            "SELECT id, source_url FROM inbox_item WHERE status='queued' ORDER BY rowid LIMIT 1"
+            """UPDATE inbox_item SET status='downloading', attempt=attempt+1, failure_code=''
+               WHERE id=(SELECT id FROM inbox_item WHERE status='queued' ORDER BY rowid LIMIT 1)
+                 AND status='queued'
+               RETURNING id, source_url, attempt"""
         ).fetchone()
-        if item:
-            db.execute(
-                "UPDATE inbox_item SET status='downloading' WHERE id=?", (item["id"],)
-            )
         return dict(item) if item else None
+
+
+def _failure_code(error: Exception) -> str:
+    if isinstance(error, ytdlp.DownloadCommandError) and error.http_status == 403:
+        return (
+            "youtube_cookie_expired" if error.cookies_expired else "youtube_forbidden"
+        )
+    return "download_failed"
 
 
 async def process_next() -> bool:
     with downloader.inbox_download_slot() as available:
         if not available or not (item := _claim()):
             return False
-        key = item["id"]
+        key, attempt = item["id"], item["attempt"]
         try:
             MEDIA_DIR.mkdir(exist_ok=True)
             title, description = await downloader.download_inbox_audio(
                 item["source_url"], key, MEDIA_DIR
             )
-        except Exception:
-            log.exception("收件箱视频下载失败：%s", key)
+        except Exception as exc:
+            log.exception("收件箱视频下载失败：%s（第 %s 次）", key, attempt)
             with closing(database.inbox_connection()) as db, db:
-                db.execute("UPDATE inbox_item SET status='failed' WHERE id=?", (key,))
+                db.execute(
+                    """UPDATE inbox_item SET status='failed', failure_code=?
+                       WHERE id=? AND status='downloading' AND attempt=?""",
+                    (_failure_code(exc), key, attempt),
+                )
         else:
             with closing(database.inbox_connection()) as db, db:
                 db.execute(
                     """UPDATE inbox_item SET status='ready', title=?, description=?,
-                       published_at=CURRENT_TIMESTAMP WHERE id=?""",
-                    (title, description, key),
+                       published_at=CURRENT_TIMESTAMP, failure_code=''
+                       WHERE id=? AND status='downloading' AND attempt=?""",
+                    (title, description, key, attempt),
                 )
         return True
 
@@ -152,6 +163,29 @@ async def admin_add(
 ):
     check_admin_request_origin(request)
     return enqueue(url)
+
+
+@router.post("/api/admin/inbox/{key}/retry", status_code=202)
+async def admin_retry(
+    key: str,
+    request: Request,
+    attempt: int = Query(ge=0, le=2**63 - 1),
+    _auth: None = Depends(require_admin),
+):
+    check_admin_request_origin(request)
+    with closing(database.inbox_connection()) as db, db:
+        # A delayed retry for attempt N must never requeue a newer failure.
+        db.execute(
+            """UPDATE inbox_item SET status='queued', failure_code=''
+               WHERE id=? AND status='failed' AND attempt=?""",
+            (key, attempt),
+        )
+        row = db.execute(
+            f"SELECT {SUMMARY} FROM inbox_item WHERE id=?", (key,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "收件箱任务不存在")
+        return dict(row)
 
 
 def _legacy_token() -> str:

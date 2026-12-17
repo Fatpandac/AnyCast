@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
+import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -29,6 +30,8 @@ def _fake_binary(tmp_path: Path) -> tuple[Path, Path]:
         "    if '--cookies' in sys.argv:\n"
         "        pathlib.Path(sys.argv[sys.argv.index('--cookies') + 1]).write_text('changed')\n"
         "    print('ERROR: No route to host' if (root / 'fails').exists() else '[download] 100%', file=sys.stderr)\n"
+        "    if (root / 'forbidden').exists():\n"
+        "        print('[download] 4.5%'); print('WARNING: cookies are no longer valid'); print('ERROR: HTTP Error 403: Forbidden'); sys.exit(1)\n"
         "    result = (root / 'result').read_text()\n"
         "    if '--no-simulate' in sys.argv: print('[download] 100%')\n"
         "    if '--print-to-file' in sys.argv:\n"
@@ -182,6 +185,30 @@ def test_process_error_is_logged_and_never_returns_partial_download(
     with pytest.raises(RuntimeError, match="yt-dlp"):
         _extract(download=True)
     assert "No route to host" in caplog.text
+
+
+def test_forbidden_cookie_warning_and_progress_are_correlated_to_the_subprocess(
+    external, tmp_path, caplog
+):
+    (tmp_path / "forbidden").touch()
+    with caplog.at_level(logging.INFO, logger="src.ytdlp"):
+        with pytest.raises(ytdlp.DownloadCommandError) as failed:
+            downloader._extract_youtube_info(
+                "https://www.youtube.com/watch?v=abcdefghij1",
+                True,
+                {},
+                job="收件箱 yt-abcdefghij1",
+            )
+    assert failed.value.http_status == 403
+    assert failed.value.cookies_expired is True
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if "[收件箱 yt-abcdefghij1 pid=" in r.getMessage()
+    ]
+    assert any("[download] 4.5%" in line for line in lines)
+    assert any("HTTP Error 403" in line for line in lines)
+    assert len({line.split("] ", 1)[0] for line in lines}) == 1
 
 
 def test_ignored_metadata_error_logs_and_returns_empty(external, tmp_path, caplog):
