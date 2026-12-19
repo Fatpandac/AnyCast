@@ -28,12 +28,12 @@ function jsonResponse(body: unknown) {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-  window.history.replaceState({}, "", "/admin")
+  window.history.replaceState({}, "", "/")
 })
 
 describe("AnyCast admin", () => {
   it("renders the podcast dashboard and default-password warning", async () => {
-    window.history.replaceState({}, "", "/admin")
+    window.history.replaceState({}, "", "/")
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>
@@ -77,7 +77,7 @@ describe("AnyCast admin", () => {
     fireEvent.click(await screen.findByRole("button", { name: "立即更新 weekly" }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/admin/podcasts/weekly/update", expect.objectContaining({ method: "POST" })))
     expect(await screen.findByText(/已提交更新任务/)).toBeInTheDocument()
-    expect(window.location.pathname).toBe("/admin")
+    expect(window.location.pathname).toBe("/")
   })
 
   it("shows a retryable error when the manual update cannot be queued", async () => {
@@ -101,7 +101,7 @@ describe("AnyCast admin", () => {
     fireEvent.click(await screen.findByText("7 集"))
 
     expect(await screen.findByText("暂无下载记录。")).toBeInTheDocument()
-    expect(window.location.pathname).toBe("/admin/podcasts/weekly")
+    expect(window.location.pathname).toBe("/podcast/weekly")
   })
 
   it("reuses the add form when editing a podcast", async () => {
@@ -269,7 +269,7 @@ describe("AnyCast admin", () => {
   })
 
   it("renders downloaded episode details from a nested URL", async () => {
-    window.history.replaceState({}, "", "/admin/podcasts/weekly")
+    window.history.replaceState({}, "", "/podcast/weekly")
     vi.stubGlobal(
       "fetch",
       vi.fn(() =>

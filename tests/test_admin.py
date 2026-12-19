@@ -202,20 +202,20 @@ def test_passkey_login_is_single_use_and_session_is_origin_bound(monkeypatch, tm
     headers = {"Host": "example.com", "Origin": "https://example.com"}
     assert (
         client.get(
-            "/admin", headers={"Host": "example.com"}, follow_redirects=False
+            "/", headers={"Host": "example.com"}, follow_redirects=False
         ).headers["location"]
-        == "/admin/login"
+        == "/login"
     )
     assert client.get("/api/admin/settings", headers=headers).status_code == 401
     assert (
-        client.get("/admin/basic", headers=headers, follow_redirects=False).headers[
+        client.get("/basic", headers=headers, follow_redirects=False).headers[
             "www-authenticate"
         ]
         == "Basic"
     )
     assert (
         client.get(
-            "/admin/basic",
+            "/basic",
             headers=headers,
             auth=("admin", "secret"),
             follow_redirects=False,
@@ -274,24 +274,26 @@ def test_admin_spa_is_protected_and_served(monkeypatch):
     monkeypatch.setenv("ANYCAST_ADMIN_PASSWORD", "secret")
     client = TestClient(main.app)
 
-    unauthorized = client.get("/admin")
-    response = client.get("/admin", auth=("admin", "secret"))
+    unauthorized = client.get("/")
+    response = client.get("/", auth=("admin", "secret"))
 
     assert unauthorized.status_code == 401
     assert unauthorized.headers["www-authenticate"] == "Basic"
     assert response.status_code == 200
     assert '<div id="root"></div>' in response.text
     assert 'type="module"' in response.text
+    assert client.get("/admin").status_code == 404
 
 
 def test_admin_nested_route_serves_spa(monkeypatch):
     monkeypatch.setenv("ANYCAST_ADMIN_PASSWORD", "secret")
     client = TestClient(main.app)
 
-    response = client.get("/admin/podcasts/weekly", auth=("admin", "secret"))
-
-    assert response.status_code == 200
-    assert '<div id="root"></div>' in response.text
+    for path in ("/podcast/weekly", "/settings", "/inbox"):
+        assert client.get(path).status_code == 401
+        response = client.get(path, auth=("admin", "secret"))
+        assert response.status_code == 200
+        assert '<div id="root"></div>' in response.text
 
 
 def test_admin_api_uses_default_password_and_returns_warning(monkeypatch):
@@ -871,7 +873,7 @@ def test_admin_default_password_can_be_replaced(monkeypatch, tmp_path):
         ]
         is False
     )
-    assert client.get("/admin", auth=("admin", "adminadmin")).status_code == 401
+    assert client.get("/", auth=("admin", "adminadmin")).status_code == 401
 
 
 def test_admin_settings_require_auth_and_validate_input(monkeypatch, tmp_path):

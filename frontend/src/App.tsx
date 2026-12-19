@@ -7,7 +7,7 @@ import { SettingsPage } from "@/Settings"
 import { Login } from "@/Login"
 
 function podcastFromPath(pathname: string): string | null {
-  const match = pathname.match(/^\/admin\/podcasts\/([^/]+)\/?$/)
+  const match = pathname.match(/^\/podcast\/([^/]+)\/?$/)
   if (!match) return null
   try {
     return decodeURIComponent(match[1])
@@ -17,43 +17,43 @@ function podcastFromPath(pathname: string): string | null {
 }
 
 export function App() {
-  const [inboxOpen, setInboxOpen] = useState(() => window.location.pathname === "/admin/inbox")
+  const [inboxOpen, setInboxOpen] = useState(() => window.location.pathname === "/inbox")
   const [podcastName, setPodcastName] = useState(() => podcastFromPath(window.location.pathname))
-  const [settingsOpen, setSettingsOpen] = useState(() => window.location.pathname === "/admin/settings")
+  const [settingsOpen, setSettingsOpen] = useState(() => window.location.pathname === "/settings")
 
   useEffect(() => {
     const updateRoute = () => {
-      setInboxOpen(window.location.pathname === "/admin/inbox")
+      setInboxOpen(window.location.pathname === "/inbox")
       setPodcastName(podcastFromPath(window.location.pathname))
-      setSettingsOpen(window.location.pathname === "/admin/settings")
+      setSettingsOpen(window.location.pathname === "/settings")
     }
     window.addEventListener("popstate", updateRoute)
     return () => window.removeEventListener("popstate", updateRoute)
   }, [])
 
   function openPodcast(name: string) {
-    window.history.pushState({}, "", `/admin/podcasts/${encodeURIComponent(name)}`)
+    window.history.pushState({}, "", `/podcast/${encodeURIComponent(name)}`)
     setPodcastName(name)
   }
 
   function openInbox() {
-    window.history.pushState({}, "", "/admin/inbox")
+    window.history.pushState({}, "", "/inbox")
     setInboxOpen(true)
   }
 
   function openSettings() {
-    window.history.pushState({}, "", "/admin/settings")
+    window.history.pushState({}, "", "/settings")
     setSettingsOpen(true)
   }
 
   function goBack() {
-    window.history.pushState({}, "", "/admin")
+    window.history.pushState({}, "", "/")
     setInboxOpen(false)
     setPodcastName(null)
     setSettingsOpen(false)
   }
 
-  return window.location.pathname === "/admin/login" ? (
+  return window.location.pathname === "/login" ? (
     <Login />
   ) : inboxOpen ? (
     <Inbox goBack={goBack} />

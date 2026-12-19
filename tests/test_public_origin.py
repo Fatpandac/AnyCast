@@ -76,13 +76,13 @@ def test_bound_origin_drives_passkeys_installer_feed_and_same_origin_token_pairi
     from_lan = client.get("/inbox/install.user.js", follow_redirects=False)
     assert (
         from_lan.status_code == 303
-        and from_lan.headers["location"] == PUBLIC + "/admin/inbox"
+        and from_lan.headers["location"] == PUBLIC + "/inbox"
     )
     response = client.get(
         "/inbox/install.user.js", headers={"Host": "pod.example:8443"}
     )
     assert response.status_code == 200
-    assert "https://pod.example/admin/inbox*" in response.text
+    assert "https://pod.example/inbox*" in response.text
     assert '"origin": "https://pod.example:8443"' in response.text
     assert PUBLIC + "/inbox/feed.xml" in client.get("/inbox/feed.xml").text
 
@@ -129,11 +129,11 @@ def test_legacy_origin_migrates_credentials_without_silent_loss_or_open_redirect
     assert bind(client, PUBLIC, confirm_change=True).json()["passkey_count"] == 0
     assert (
         client.get(
-            "/admin/basic?next=https://elsewhere.example",
+            "/basic?next=https://elsewhere.example",
             auth=ADMIN,
             follow_redirects=False,
         ).headers["location"]
-        == "/admin"
+        == "/"
     )
     assert (
         bind(client, "https://old.example", confirm_change=True).json()["passkey_count"]
@@ -149,12 +149,12 @@ def test_legacy_origin_migrates_credentials_without_silent_loss_or_open_redirect
     )
 
     assert (
-        client.get("/admin/inbox", follow_redirects=False).headers["location"]
-        == "/admin/login?next=inbox"
+        client.get("/inbox", follow_redirects=False).headers["location"]
+        == "/login?next=inbox"
     )
     assert (
-        client.get(
-            "/admin/basic?next=inbox", auth=ADMIN, follow_redirects=False
-        ).headers["location"]
-        == "/admin/inbox"
+        client.get("/basic?next=inbox", auth=ADMIN, follow_redirects=False).headers[
+            "location"
+        ]
+        == "/inbox"
     )

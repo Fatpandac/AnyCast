@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest"
 import { App } from "./App"
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState({}, "", "/admin") })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState({}, "", "/") })
 
 it("opens the one-click installer and marks only this tab for pairing", async () => {
-  history.replaceState({}, "", "/admin/inbox")
+  history.replaceState({}, "", "/inbox")
   const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ items: [] }) }))
   vi.stubGlobal("fetch", fetch)
   render(<App />)
@@ -17,7 +17,7 @@ it("opens the one-click installer and marks only this tab for pairing", async ()
 })
 
 it("shows managed creation times and revokes a single submission token in settings", async () => {
-  history.replaceState({}, "", "/admin/settings")
+  history.replaceState({}, "", "/settings")
   let items = [{ id: "0123456789abcdef01234567", created_at: "2026-12-17T13:30:00Z" }]
   const fetch = vi.fn(async (path: string, options?: RequestInit) => {
     if (path === "/api/admin/inbox/tokens/" + items[0]?.id && options?.method === "DELETE") {
@@ -45,7 +45,7 @@ it("shows managed creation times and revokes a single submission token in settin
   fireEvent.click(screen.getByRole("button", { name: "注销" }))
   fireEvent.click(within(await screen.findByRole("dialog", { name: "注销收件箱令牌" })).getByRole("button", { name: "确认注销" }))
   await waitFor(() => expect(screen.queryByRole("button", { name: "注销" })).toBeNull())
-  expect(screen.getByRole("link", { name: "前往视频收件箱" })).toHaveAttribute("href", "/admin/inbox")
+  expect(screen.getByRole("link", { name: "前往视频收件箱" })).toHaveAttribute("href", "/inbox")
   expect(fetch).toHaveBeenCalledWith("/api/admin/inbox/tokens/0123456789abcdef01234567",
     expect.objectContaining({ method: "DELETE" }))
 })

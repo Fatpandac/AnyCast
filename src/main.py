@@ -227,14 +227,14 @@ app.add_middleware(
 _admin_static_dir = Path(__file__).resolve().parent / "admin_static"
 _admin_index = _admin_static_dir / "index.html"
 app.mount(
-    "/admin/assets",
+    "/assets",
     StaticFiles(directory=_admin_static_dir / "assets", check_dir=False),
     name="admin-assets",
 )
 
 
-@app.get("/")
-async def root():
+@app.get("/health")
+async def health():
     podcasts = _get_podcasts_from_file()
     return {"status": "ok", "podcast_count": len(podcasts)}
 
@@ -687,7 +687,7 @@ async def admin_passkey_auth(
     return {"status": "ok"}
 
 
-@app.get("/admin/basic", include_in_schema=False)
+@app.get("/basic", include_in_schema=False)
 async def admin_basic(
     request: Request,
     credentials: Annotated[HTTPBasicCredentials | None, Depends(_security)],
@@ -700,26 +700,27 @@ async def admin_basic(
                 401, "请使用管理员密码登录", headers={"WWW-Authenticate": "Basic"}
             ) from exc
         raise
-    destination = (
-        "/admin/inbox" if request.query_params.get("next") == "inbox" else "/admin"
-    )
+    destination = "/inbox" if request.query_params.get("next") == "inbox" else "/"
     return RedirectResponse(destination, status_code=303)
 
 
-@app.get("/admin", include_in_schema=False)
-@app.get("/admin/{path:path}", include_in_schema=False)
+@app.get("/", include_in_schema=False)
+@app.get("/login", include_in_schema=False)
+@app.get("/settings", include_in_schema=False)
+@app.get("/inbox", include_in_schema=False)
+@app.get("/podcast/{name}", include_in_schema=False)
 async def admin_spa(
     request: Request,
     credentials: Annotated[HTTPBasicCredentials | None, Depends(_security)],
 ):
-    if request.url.path != "/admin/login":
+    if request.url.path != "/login":
         try:
             require_admin(request, credentials)
         except HTTPException as exc:
             if exc.status_code != 401 or not get_passkey_config().get("passkeys"):
                 raise
-            suffix = "?next=inbox" if request.url.path == "/admin/inbox" else ""
-            return RedirectResponse("/admin/login" + suffix, status_code=303)
+            suffix = "?next=inbox" if request.url.path == "/inbox" else ""
+            return RedirectResponse("/login" + suffix, status_code=303)
     if not _admin_index.exists():
         raise HTTPException(
             status_code=503,

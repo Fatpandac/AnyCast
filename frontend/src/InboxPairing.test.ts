@@ -15,12 +15,12 @@ it("pairs only when a trusted admin tab requested it, then stores the secret onl
   const run = (href: string) => new Function("location", "GM_getValue", "GM_setValue", "GM_registerMenuCommand", "GM_xmlhttpRequest", "setInterval", "fetch", code)(
     new URL(href), vi.fn(), setValue, vi.fn(), outbound, vi.fn(), fetch)
 
-  run(host + "/cast/admin/inbox")
+  run(host + "/cast/inbox")
   expect(fetch).not.toHaveBeenCalled()
   sessionStorage.setItem("anycast:pair-inbox", String(Date.now()))
   run("https://www.youtube.com/watch?v=abcdefghij1")
   expect(fetch).not.toHaveBeenCalled()
-  run(host + "/cast/admin/inbox")
+  run(host + "/cast/inbox")
   await vi.waitFor(() => expect(setValue).toHaveBeenCalledWith("anycast-inbox", {
     origin: host, prefix: "/cast", token,
   }))
@@ -32,7 +32,7 @@ it("pairs only when a trusted admin tab requested it, then stores the secret onl
   expect(sessionStorage.getItem("anycast:pair-inbox")).toBeNull()
   expect(JSON.stringify(sessionStorage)).not.toContain(token)
   expect(outbound).not.toHaveBeenCalled()
-  run(host + "/cast/admin/inbox")
+  run(host + "/cast/inbox")
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
@@ -49,6 +49,6 @@ it("uses the bound profile for the inbox menu instead of stale storage or the vi
   )
   menu.get("打开视频收件箱")?.()
   expect(open).toHaveBeenCalledTimes(1)
-  expect(open).toHaveBeenCalledWith("https://pod.example:8443/admin/inbox", "_blank", "noopener,noreferrer")
+  expect(open).toHaveBeenCalledWith("https://pod.example:8443/inbox", "_blank", "noopener,noreferrer")
   expect(outbound).not.toHaveBeenCalled()
 })

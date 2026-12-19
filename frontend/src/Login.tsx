@@ -18,7 +18,7 @@ export function Login() {
     setBusy(true)
     try {
       await loginPasskey()
-      window.location.assign(inbox ? "/admin/inbox" : "/admin")
+      window.location.assign(inbox ? "/inbox" : "/")
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Passkey 登录失败")
       setBusy(false)
@@ -29,8 +29,8 @@ export function Login() {
     <h1 className="text-2xl font-semibold">AnyCast 管理后台</h1>
     {error && <Alert role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
     {failed && <Alert role="alert"><AlertDescription>无法读取绑定域名，请使用密码登录或刷新页面。</AlertDescription></Alert>}
-    {offDomain ? <Button asChild><a href={origin + "/admin/login" + next}>前往绑定域名使用 Passkey</a></Button> :
+    {offDomain ? <Button asChild><a href={origin + "/login" + next}>前往绑定域名使用 Passkey</a></Button> :
       <Button disabled={origin === null || busy || !("credentials" in navigator)} onClick={() => void login()}>使用 Passkey 登录</Button>}
-    <a href={"/admin/basic" + next} className="text-center text-sm underline">使用密码登录</a>
+    <a href={"/basic" + next} className="text-center text-sm underline">使用密码登录</a>
   </main>
 }

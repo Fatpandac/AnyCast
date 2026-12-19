@@ -80,7 +80,7 @@ def test_installer_is_site_specific_but_contains_no_credentials(client):
     assert (
         response.status_code == 200 and response.headers["cache-control"] == "no-store"
     )
-    assert "// @match        https://pod.example/admin/inbox*" in response.text
+    assert "// @match        https://pod.example/inbox*" in response.text
     assert "// @connect      pod.example" in response.text
     assert issued["token"] not in response.text
     assert "test-only" not in response.text

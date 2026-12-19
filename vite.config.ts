@@ -4,7 +4,6 @@ import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
-  base: "/admin/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { "@": path.resolve(__dirname, "frontend/src") },
@@ -17,6 +16,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": "http://127.0.0.1:8001",
+      "/basic": "http://127.0.0.1:8001",
       "/media": "http://127.0.0.1:8001",
       "/rss": "http://127.0.0.1:8001",
     },

@@ -330,8 +330,8 @@ export function SettingsPage({ goBack }: { goBack: () => void }) {
           <div className="grid gap-3 border-t py-4">
             <div><h3 className="font-medium">Passkey 登录</h3><p className="text-sm text-muted-foreground">请通过上方绑定的域名注册。密码登录仍可用于恢复。</p></div>
             {configuredOrigin && passkeyOrigin === configuredOrigin && window.location.origin === configuredOrigin &&
-              <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={passkeyBusy || !("credentials" in navigator)} onClick={() => void enrollPasskey()}>{passkeyBusy && <LoaderCircle className="animate-spin" />}注册 Passkey</Button><span className="text-sm text-muted-foreground">已注册 {passkeyCount} 个</span>{passkeyCount > 0 && <a href="/admin/login" className="text-sm underline">使用 Passkey 登录</a>}</div>}
-            {configuredOrigin && window.location.origin !== configuredOrigin && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">当前地址不是绑定域名，请在新页面登录后注册。</p><Button asChild variant="outline"><a href={configuredOrigin + "/admin/settings"}>前往绑定域名注册</a></Button></div>}
+              <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={passkeyBusy || !("credentials" in navigator)} onClick={() => void enrollPasskey()}>{passkeyBusy && <LoaderCircle className="animate-spin" />}注册 Passkey</Button><span className="text-sm text-muted-foreground">已注册 {passkeyCount} 个</span>{passkeyCount > 0 && <a href="/login" className="text-sm underline">使用 Passkey 登录</a>}</div>}
+            {configuredOrigin && window.location.origin !== configuredOrigin && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">当前地址不是绑定域名，请在新页面登录后注册。</p><Button asChild variant="outline"><a href={configuredOrigin + "/settings"}>前往绑定域名注册</a></Button></div>}
             {passkeyError && <Alert role="alert" className="border-destructive/40 bg-destructive/5 text-destructive"><AlertDescription>{passkeyError}</AlertDescription></Alert>}
           </div>
           <InboxTokens />

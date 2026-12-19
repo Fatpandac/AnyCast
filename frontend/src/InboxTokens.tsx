@@ -57,7 +57,7 @@ export function InboxTokens() {
     {data && (data.items.length === 0 ?
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">暂无令牌。安装脚本后会自动生成。</p>
-        <Button asChild variant="outline"><a href="/admin/inbox">前往视频收件箱</a></Button>
+        <Button asChild variant="outline"><a href="/inbox">前往视频收件箱</a></Button>
       </div> :
       <ul className="divide-y border-y">
         {data.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">

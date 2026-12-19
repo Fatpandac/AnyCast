@@ -289,9 +289,7 @@ def install_userscript(request: Request):
     bound = get_public_origin()
     expected = browser_origin(request, bound)
     if bound and expected != bound:
-        return RedirectResponse(
-            bound + "/admin/inbox", status_code=303, headers=NO_STORE
-        )
+        return RedirectResponse(bound + "/inbox", status_code=303, headers=NO_STORE)
     origin = urlsplit(expected)
     host = origin.hostname
     if (
@@ -319,7 +317,7 @@ def install_userscript(request: Request):
     pattern_host = f"[{host}]" if ":" in host else host
     script = Path(__file__).with_name("anycast.user.js").read_text(encoding="utf-8")
     metadata = (
-        f"// @match        {origin.scheme}://{pattern_host}{prefix}/admin/inbox*\n"
+        f"// @match        {origin.scheme}://{pattern_host}{prefix}/inbox*\n"
         f"// @connect      {pattern_host}\n"
         "// @downloadURL  none\n"
     )

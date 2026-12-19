@@ -12,7 +12,7 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 这条订阅不依赖播放列表配置。打开 **管理后台 → 视频收件箱**，粘贴单个 YouTube 或哔哩哔哩视频链接；首次添加就会开始排队下载。播客客户端只需订阅一次 `<服务根地址>/inbox/feed.xml`。队列保存在 SQLite 中，服务重启会继续；只有 M4A 下载完整后才发布。相同视频不会重复发布。只有明确失败的任务才显示「重试」；同一次失败最多重新入队一次。
 
 - 支持 YouTube 的 watch、youtu.be、Shorts 和 live 视频链接，以及哔哩哔哩 BV/av 视频页（保留 `?p=N` 分 P）。请将短链跳转为视频页后再提交。播放列表、合集和任意网站地址不会入队。
-- 手动添加使用现有管理员登录，无需额外令牌。可打开 `/admin/inbox?url=<编码后的视频地址>` 预填表单，再点击「加入播客」。GET 不创建下载，避免链接预览和浏览器预取误触。
+- 手动添加使用现有管理员登录，无需额外令牌。可打开 `/inbox?url=<编码后的视频地址>` 预填表单，再点击「加入播客」。GET 不创建下载，避免链接预览和浏览器预取误触。
 - YouTube 使用项目支持的外部 `yt-dlp`（>= 2026.10.26），哔哩哔哩复用 `bilix`，两者都需要 `ffmpeg`；未配置认证时可下载公开视频。请只添加有权保存的内容，不绕过访问控制。单进程服务串行处理，失败原因可从后台运行日志查看。外部 yt-dlp 日志行会标注收件箱任务或订阅下载及子进程 ID，便于区分并行任务。
 - 收件箱是公开的只读订阅，音频保存在服务工作目录的 `inbox-media/`，不会按播放列表的保留数量清理。不要把不宜公开的内容加入对外提供的服务。
 
@@ -41,7 +41,7 @@ curl -X POST --url-query 'url=https://www.youtube.com/watch?v=VIDEO_ID&list=EXAM
 
 ## 管理后台
 
-默认凭据为 `admin / adminadmin`。服务配置中的 `0.0.0.0` 是监听地址，不能作为浏览器访问地址；本机请访问 `http://127.0.0.1:8001/admin`（端口以 `config.yaml` 为准）。首次使用后请立即在后台「设置 → 管理员密码」修改密码（至少 12 位），或通过环境变量设置初始密码：
+默认凭据为 `admin / adminadmin`。服务配置中的 `0.0.0.0` 是监听地址，不能作为浏览器访问地址；本机请访问 `http://127.0.0.1:8001/`（端口以 `config.yaml` 为准）。首次使用后请立即在后台「设置 → 管理员密码」修改密码（至少 12 位），或通过环境变量设置初始密码：
 
 ```bash
 export ANYCAST_ADMIN_PASSWORD='请替换为强密码'
@@ -70,7 +70,7 @@ pnpm build     # 生产文件输出到 src/admin_static
 1. 在 AnyCast「设置 → 安全设置 → 绑定域名」填 Tunnel 对外的 HTTPS 地址，例如 `https://pod.example.com`。仅填协议、域名和可选端口，不加路径、查询参数或账号。保存后立即生效，不修改服务的局域网监听地址、Cloudflare Tunnel 或 DNS。
 2. Tunnel 的公开主机名应指向已经运行的 AnyCast HTTP 地址。请保留原始 `Host`，不要把 Cloudflare 的 `HTTP Host Header` 覆盖为局域网 IP 或 localhost。绑定后，Passkey 和脚本根据设置中的 HTTPS Origin 识别外部地址；不会用客户端自报的转发头当作授权依据。参见 [Cloudflare Tunnel 原站参数](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/)。
 3. 在绑定域名登录，再到「安全设置 → Passkey 登录」注册（先改默认密码），或到视频收件箱安装油猴脚本。局域网后台里的域名入口会把你带到对应公网页面；Passkey 不会在局域网页面发起。油猴菜单的「打开视频收件箱」和提交请求会使用安装时配对的域名。换域名后请重新安装并配对；旧脚本不会自动把令牌发往新站点。收件箱的 RSS 和音频链接也使用绑定域名。
-4. 更换或清空域名会使旧 Passkey 会话失效，密码登录（`/admin/basic`）始终可用。不同主机名要重新注册；原主机名的 Passkey 不会被删除，切换回去可继续使用。只改同一主机的端口不必重注册，但要重新登录。多进程部署仍需共享挑战存储（当前 Passkey 仅支持单 worker）。
+4. 更换或清空域名会使旧 Passkey 会话失效，密码登录（`/basic`）始终可用。不同主机名要重新注册；原主机名的 Passkey 不会被删除，切换回去可继续使用。只改同一主机的端口不必重注册，但要重新登录。多进程部署仍需共享挑战存储（当前 Passkey 仅支持单 worker）。
 
 配置以 `admin.public_origin` 为准，缺少该字段时沿用旧的 `admin.passkey_origin`；明确留空会取消绑定。未绑定时收件箱保留原来的本机回环 HTTP／HTTPS 安装路径，旧版环境变量令牌和手动配置脚本不受影响。公网部署请先替换默认密码并启用 HTTPS。`config.yaml` 里包含 Passkey 公钥、会话签名密钥以及用户的其他配置，请勿公开。
 
@@ -100,6 +100,7 @@ git rev-parse --git-path anycast-updates
 
 ## API
 
+- `GET /health`：获取服务状态和播客数量
 - `GET /podcasts`：获取所有配置中的播客
 - `GET /podcasts/{name}`：获取单个播客信息和 RSS 链接
 - `GET /rss/{name}`：订阅该播客 RSS

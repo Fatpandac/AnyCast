@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest"
 import { App } from "./App"
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState({}, "", "/admin") })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState({}, "", "/") })
 
 it("opens the inbox from the dashboard and submits a video to its fixed feed", async () => {
   const url = "https://youtu.be/abcdefghij1"

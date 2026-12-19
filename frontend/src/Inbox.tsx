@@ -28,7 +28,7 @@ export function Inbox({ goBack }: {goBack: () => void}) {
   const [listError, setListError] = useState("")
   const { origin: publicOrigin, failed: publicOriginFailed } = usePublicOrigin()
   const [pairing, setPairing] = useState(() => sessionStorage.getItem("anycast:pair-inbox-status") ?? "")
-  const prefix = location.pathname.endsWith("/admin/inbox") ? location.pathname.slice(0, -"/admin/inbox".length) : ""
+  const prefix = location.pathname.endsWith("/inbox") ? location.pathname.slice(0, -"/inbox".length) : ""
   const onBoundOrigin = !publicOrigin || publicOrigin === location.origin
   const feed = prefix + "/inbox/feed.xml"
 
@@ -129,8 +129,8 @@ export function Inbox({ goBack }: {goBack: () => void}) {
           <a href={(publicOrigin || "") + feed}>订阅固定 RSS</a>
           {publicOrigin !== null && (onBoundOrigin ?
             <a href={prefix + "/inbox/install.user.js"} target="_blank" rel="noopener noreferrer" onClick={beginInstall}>安装油猴脚本</a> :
-            <a href={publicOrigin + prefix + "/admin/inbox"}>前往绑定域名安装油猴脚本</a>)}
-          <a href={prefix + "/admin/settings#inbox-token-title"}>管理令牌</a>
+            <a href={publicOrigin + prefix + "/inbox"}>前往绑定域名安装油猴脚本</a>)}
+          <a href={prefix + "/settings#inbox-token-title"}>管理令牌</a>
         </p>
         {publicOriginFailed && <p role="alert" className="text-sm">无法读取绑定域名，刷新后再安装脚本。</p>}
         {pairing === "pending" && <p role="status" className="text-sm">在 Tampermonkey 确认安装后返回此页，即可自动配置。如果未完成，刷新此页一次。</p>}
