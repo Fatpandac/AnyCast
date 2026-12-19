@@ -7,7 +7,7 @@ server:
 # admin:
 #   public_origin: https://pod.example.com
 
-# YouTube 下载器独立于项目 Python 环境，执行前会检查外部命令和版本。
+# 两个平台都使用外部 yt-dlp，下载前会检查命令和版本。
 # youtube:
 #   executable: yt-dlp                  # 默认从 PATH 查找，也可填写外部命令的绝对路径
 #   auto_update: false                  # 开启后首次使用及之后最多每 24 小时尝试一次官方自更新
@@ -24,7 +24,7 @@ server:
 #   sort_by      默认 date
 #   sort_order   默认 desc。同时表示播放列表自身的顺序：desc 取列表头部，
 #                asc 取列表尾部。列表若是旧到新排列，这里要写 asc
-#   yt_dlp_options  保留常用 Python API 风格参数，由项目转换为外部命令参数；
+#   yt_dlp_options  沿用旧版配置键名，由服务转换为 yt-dlp 命令行参数；
 #                   支持 extractor_args、proxy、format、cookiefile、重试/超时等，
 #                   不支持的参数会明确报错，不会静默忽略。extractor_args 按提取器合并。
 #                   命令行的 --extractor-args youtube:player-client=default,-tv

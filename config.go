@@ -156,16 +156,16 @@ func (c config) save() error {
 	return atomicWrite("config.yaml", b)
 }
 
-// APScheduler numbers Monday as 0, and requires BOTH calendar day and weekday.
-type pythonSchedule struct {
+// Existing schedules number Monday as 0 and require both calendar day and weekday.
+type legacySchedule struct {
 	days     *cron.SpecSchedule
 	weekdays uint64
 }
 
-func schedule(spec string) (pythonSchedule, error) {
+func schedule(spec string) (legacySchedule, error) {
 	f := strings.Fields(strings.ToLower(spec))
 	if len(f) != 5 {
-		return pythonSchedule{}, errors.New("需要五个字段")
+		return legacySchedule{}, errors.New("需要五个字段")
 	}
 	dow := f[4]
 	for i, name := range []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"} {
@@ -174,18 +174,18 @@ func schedule(spec string) (pythonSchedule, error) {
 	f[4] = "*"
 	base, err := cron.ParseStandard(strings.Join(f, " "))
 	if err != nil {
-		return pythonSchedule{}, err
+		return legacySchedule{}, err
 	}
 	week, err := cron.ParseStandard("0 0 * * " + dow)
 	if err != nil {
-		return pythonSchedule{}, err
+		return legacySchedule{}, err
 	}
-	return pythonSchedule{base.(*cron.SpecSchedule), week.(*cron.SpecSchedule).Dow}, nil
+	return legacySchedule{base.(*cron.SpecSchedule), week.(*cron.SpecSchedule).Dow}, nil
 }
-func (s pythonSchedule) matches(t time.Time) bool {
+func (s legacySchedule) matches(t time.Time) bool {
 	return s.weekdays&(1<<((int(t.Weekday())+6)%7)) != 0
 }
-func (s pythonSchedule) Next(t time.Time) time.Time {
+func (s legacySchedule) Next(t time.Time) time.Time {
 	limit := t.AddDate(28, 0, 0)
 	for {
 		n := s.days.Next(t)

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestPythonCron(t *testing.T) {
+func TestLegacyCron(t *testing.T) {
 	for _, tc := range []struct{ spec, want string }{
 		{"0 12 * * 0", "2026-01-05"}, {"0 12 * * 6", "2026-01-04"}, {"0 12 5 * mon", "2026-01-05"}, {"0 12 * * 0-4", "2026-01-02"},
 	} {
