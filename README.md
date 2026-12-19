@@ -1,6 +1,19 @@
 # AnyCast
 A generator for creating podcasts from Bilibili and YouTube playlists.
 
+## Go 服务（macOS / Linux）
+
+**已有 Python 部署：** 停止旧服务和自动拉起机制，在原 `database.db` 所在目录执行 `./dist/anycast`。确保 `config.yaml` 也在该目录，保留 `downloads/`、`inbox-media/`、Cookie 路径及原环境变量。Go 启动时自动补齐缺失的表和列，沿用原订阅地址、节目 ID 和文件名，无需导入。不要同时运行两个版本。
+
+**新安装：** 复制 `config.yaml.example` 为 `config.yaml`，修改订阅并设置 `ANYCAST_ADMIN_PASSWORD`。启动时自动创建数据库。
+
+```sh
+CGO_ENABLED=0 go build -trimpath -o dist/anycast .  # 源码构建，需 Go 1.26.5+
+./dist/anycast
+```
+
+React 后台和油猴脚本已嵌入二进制。下载需要带 EJS 的 `yt-dlp >= 2026.10.26`、Node.js、`ffmpeg` 和 `ffprobe`。不支持自定义 `yt_dlp_options.paths`、`outtmpl` 或非 M4A 后处理。Go 版通过替换二进制更新，`uv run anycast` 和 Git 在线安装器仅适用于旧 Python 版。
+
 ## 已实现功能
 
 - 从 `config.yaml` 里的 `podcasts` 列表拉取 Bilibili 或 YouTube 视频
@@ -13,7 +26,7 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 
 - 支持 YouTube 的 watch、youtu.be、Shorts 和 live 视频链接，以及哔哩哔哩 BV/av 视频页（保留 `?p=N` 分 P）。请将短链跳转为视频页后再提交。播放列表、合集和任意网站地址不会入队。
 - 手动添加使用现有管理员登录，无需额外令牌。可打开 `/inbox?url=<编码后的视频地址>` 预填表单，再点击「加入播客」。GET 不创建下载，避免链接预览和浏览器预取误触。
-- YouTube 使用项目支持的外部 `yt-dlp`（>= 2026.10.26），哔哩哔哩复用 `bilix`，两者都需要 `ffmpeg`；未配置认证时可下载公开视频。请只添加有权保存的内容，不绕过访问控制。单进程服务串行处理，失败原因可从后台运行日志查看。外部 yt-dlp 日志行会标注收件箱任务或订阅下载及子进程 ID，便于区分并行任务。
+- Go 版两个平台均使用外部 `yt-dlp`（>= 2026.10.26）；旧 Python 版哔哩哔哩使用 `bilix`。两者都需要 `ffmpeg`；未配置认证时可下载公开视频。请只添加有权保存的内容，不绕过访问控制。单进程服务串行处理，失败原因可从后台运行日志查看。外部 yt-dlp 日志行会标注收件箱任务或订阅下载及子进程 ID，便于区分并行任务。
 - 收件箱是公开的只读订阅，音频保存在服务工作目录的 `inbox-media/`，不会按播放列表的保留数量清理。不要把不宜公开的内容加入对外提供的服务。
 
 ### 油猴一键安装与令牌管理
@@ -74,7 +87,7 @@ pnpm build     # 生产文件输出到 src/admin_static
 
 配置以 `admin.public_origin` 为准，缺少该字段时沿用旧的 `admin.passkey_origin`；明确留空会取消绑定。未绑定时收件箱保留原来的本机回环 HTTP／HTTPS 安装路径，旧版环境变量令牌和手动配置脚本不受影响。公网部署请先替换默认密码并启用 HTTPS。`config.yaml` 里包含 Passkey 公钥、会话签名密钥以及用户的其他配置，请勿公开。
 
-## 应用更新
+## 应用更新（旧 Python 版）
 
 在 Git 源码目录中使用 `uv run anycast` 启动，会由轻量管理进程托管服务。首次安装此功能后，请先手动停止旧服务，再用该命令启动一次。
 
@@ -131,7 +144,7 @@ pre-commit install
 
 之后每次 `git commit` 会执行 `uv run --with pyright pyright src`，即在提交前进行 Python 类型检查。
 
-## 运行
+## 运行（旧 Python 版）
 
 需要 Python 3.11 或更新版本。YouTube 解析和下载调用外部 `yt-dlp`，不再安装项目内的 `yt-dlp` / `yt-dlp-ejs` Python 依赖。执行前会检查可执行文件及版本（最低 `2026.10.26`），日志记录实际路径和版本；缺失、版本无法识别或过旧会明确报错，不会回退到 Python 库。
 

@@ -164,6 +164,11 @@ cython_debug/
 .idea/
 
 database.db
+database.db-*
+/.anycast.lock
+/.anycast-backups/
+/anycast
+/logs/
 config.yaml
 youtube_cookies.txt
 
