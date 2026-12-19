@@ -87,9 +87,6 @@ func (a *app) routes() http.Handler {
 	route("GET /artwork/{name}/{id}/{file}", a.artwork)
 	route("GET /api/admin/logs", logs)
 	route("GET /api/admin/ytdlp", a.toolStatus)
-	for _, pattern := range []string{"GET /api/admin/updates", "POST /api/admin/updates/check", "POST /api/admin/updates/install"} {
-		route(pattern, externalUpdates)
-	}
 	return mux
 }
 func (a *app) handle(w http.ResponseWriter, r *http.Request, fn endpoint) error {
@@ -143,13 +140,6 @@ func spa(w http.ResponseWriter, r *http.Request, c config) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, err = w.Write(b)
 	return err
-}
-func externalUpdates(w http.ResponseWriter, r *http.Request, c config) error {
-	const reason = "Go 独立部署请在服务端替换二进制文件，不能通过 Python 更新器安装"
-	if r.URL.Path == "/api/admin/updates/install" {
-		return fail(409, reason)
-	}
-	return send(w, 200, object{"phase": "idle", "relation": "unknown", "current_sha": nil, "latest_sha": nil, "latest_message": "", "latest_date": nil, "checked_at": nil, "update_available": false, "can_update": false, "reason": reason, "error": ""})
 }
 func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 	name := r.PathValue("name")
