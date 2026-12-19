@@ -1,5 +1,6 @@
 VERSION := $(shell date -u +%Y%m%d-%H%M%S)
-GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
+COMMIT := $(shell git rev-parse HEAD 2>/dev/null)
+GO_BUILD = CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)"
 
 .PHONY: build dev test web-build artifacts
 

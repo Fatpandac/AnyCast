@@ -90,6 +90,9 @@ func (a *app) routes() http.Handler {
 	route("GET /inbox/media/{file}", a.media)
 	route("GET /artwork/{name}/{id}/{file}", a.artwork)
 	route("GET /api/admin/logs", logs)
+	for _, p := range []string{"GET /api/admin/updates", "POST /api/admin/updates/check", "POST /api/admin/updates/install"} {
+		route(p, a.updateAPI)
+	}
 	route("GET /api/admin/ytdlp", func(w http.ResponseWriter, r *http.Request, c config.Config) error {
 		var warning any
 		if msg := a.tools.Warning(); msg != "" {

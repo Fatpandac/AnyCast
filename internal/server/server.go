@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -28,6 +29,9 @@ type app struct {
 	active     sync.Map
 	workers    sync.WaitGroup
 	tools      downloader.Client
+	updates    updateState
+	stop       context.CancelFunc
+	restart    atomic.Bool
 }
 
 func newApp(ctx context.Context, db *sql.DB) *app {
@@ -67,6 +71,7 @@ func Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	a := newApp(ctx, db)
+	a.stop = stop
 	for _, p := range c.Podcasts {
 		if err = database.SyncPodcast(db, p); err != nil {
 			return err
@@ -81,6 +86,7 @@ func Run() error {
 	log.Printf("AnyCast Go 启动，监听 %s", ln.Addr())
 	a.workers.Go(a.inboxLoop)
 	a.workers.Go(a.scheduler)
+	a.workers.Go(a.updateLoop)
 	select {
 	case err = <-done:
 		stop()
@@ -88,9 +94,13 @@ func Run() error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if e := srv.Shutdown(shutdown); e != nil {
+	// A restart must not be blocked by long media streams; exec closes them.
+	if e := srv.Shutdown(shutdown); e != nil && !a.restart.Load() {
 		return e
 	}
 	a.workers.Wait()
+	if a.restart.Load() {
+		return ErrRestart
+	}
 	return err
 }

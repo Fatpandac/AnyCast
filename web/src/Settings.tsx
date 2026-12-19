@@ -4,6 +4,7 @@ import { ArrowLeft, LoaderCircle, Save } from "lucide-react"
 import { changeAdminPassword, getCookieFile, getRuntimeLog, getSettings, saveCookieFile, savePublicOrigin, saveSettings, type Settings } from "@/api"
 import { registerPasskey } from "@/passkeys"
 import { InboxTokens } from "@/InboxTokens"
+import { ApplicationUpdates } from "@/Updates"
 import { YtdlpNotice } from "@/YtdlpNotice"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -335,6 +336,7 @@ export function SettingsPage({ goBack }: { goBack: () => void }) {
           </div>
           <InboxTokens />
         </section>
+        <ApplicationUpdates />
         <section aria-labelledby="runtime-log-title" className="relative left-1/2 grid w-[min(95vw,70rem)] -translate-x-1/2 gap-3 border-t py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="space-y-1">

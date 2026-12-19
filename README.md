@@ -13,7 +13,7 @@ make build  # 源码构建：Go 1.26.5+、Node.js 22、pnpm 10、Make
 ./dist/anycast
 ```
 
-React 后台和油猴脚本已嵌入二进制。下载需要带 EJS 的 `yt-dlp >= 2026.10.26`、Node.js、`ffmpeg` 和 `ffprobe`。不支持自定义 `yt_dlp_options.paths`、`outtmpl` 或非 M4A 后处理。更新时，先构建新版二进制文件，再停止服务、替换文件并重新启动。
+React 后台和油猴脚本已嵌入二进制。下载需要带 EJS 的 `yt-dlp >= 2026.10.26`、Node.js、`ffmpeg` 和 `ffprobe`。不支持自定义 `yt_dlp_options.paths`、`outtmpl` 或非 M4A 后处理。更新：在「设置 → 应用更新」检查并安装 GitHub Release 中的新版本（见下文），也可以手动停止服务、替换二进制文件后重启。
 
 ## 目录结构
 
@@ -25,9 +25,18 @@ React 后台和油猴脚本已嵌入二进制。下载需要带 EJS 的 `yt-dlp 
 
 ## GitHub 构建
 
-推送和 PR 会运行前后端检查。推送 `main` 或手动运行 **Actions → Build AnyCast** 时，还会上传 Linux、macOS（`darwin`）各自的 `amd64` 和 `arm64` 压缩包。版本号按构建时的 UTC 时间生成，格式为 `YYYYMMDD-HHMMSS`，同一次构建共用一个版本。不会自动创建 Release。
+推送和 PR 会运行前后端检查。推送 `main` 或手动运行 **Actions → Build AnyCast** 时，还会上传 Linux、macOS（`darwin`）各自的 `amd64` 和 `arm64` 压缩包。版本号按构建时的 UTC 时间生成，格式为 `YYYYMMDD-HHMMSS`，同一次构建共用一个版本。推送 `main` 时还会以版本号创建 GitHub Release，附带这四个压缩包。
 
 从该次运行的 **Artifacts** 下载并解压，选取对应平台的 `anycast-<版本>-<系统>-<架构>.tar.gz`，将其中的 `anycast` 放在部署目录的 `dist/` 下即可。运行 `./dist/anycast --version` 可核对版本，无需加载配置。可在本地运行 `make artifacts` 生成同样的四个压缩包。
+
+### 应用更新
+
+「设置 → 应用更新」每小时检查一次最新 Release，也可手动检查，并列出当前提交之后的新提交。点击「更新并重启」后，服务下载本机平台的压缩包，校验 GitHub 提供的 SHA-256，并确认新程序 `--version` 与目标版本一致，然后替换正在运行的二进制文件，原地重启（PID 不变，systemd 可继续管理）。配置、数据库、Passkey 和音频不受影响；进行中的下载会被中断，重启后继续。
+
+- 只有带版本号的构建才能在线更新；`go run` 或 `dev` 版本只显示最新版本。
+- 运行用户需对二进制文件所在目录有写权限。
+- 旧版本保留为同目录下的 `anycast.previous`。如果新版本异常，停止服务，把它改回 `anycast` 后重启。
+- 此前未包含该功能的版本需手动替换一次。
 
 ## 已实现功能
 

@@ -87,6 +87,34 @@ export function saveCookieFile(path: string, content: string, revision: string) 
   })
 }
 
+export type UpdateStatus = {
+  current_version: string
+  current_sha: string
+  latest_version: string | null
+  latest_sha: string | null
+  latest_message: string
+  checked_at: string | null
+  update_available: boolean
+  can_update: boolean
+  reason: string
+  error: string
+  phase: "idle" | "downloading" | "restarting" | "failed"
+  target: string
+  message: string
+}
+
+export function getUpdateStatus() {
+  return request<UpdateStatus>("/api/admin/updates", { cache: "no-store", signal: AbortSignal.timeout(5000) })
+}
+
+export function checkApplicationUpdate() {
+  return request<UpdateStatus>("/api/admin/updates/check", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(35000) })
+}
+
+export function installApplicationUpdate(target: string) {
+  return request<UpdateStatus>("/api/admin/updates/install", { method: "POST", body: JSON.stringify({ target }), signal: AbortSignal.timeout(10000) })
+}
+
 export type RuntimeLogPage = { lines: string[]; before: string | null; after: string | null }
 
 export function getRuntimeLog(before?: string, after?: string) {
