@@ -6,11 +6,10 @@ import { defineConfig } from "vitest/config"
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { "@": path.resolve(__dirname, "frontend/src") },
+    alias: { "@": path.resolve(__dirname, "src") },
   },
-  root: "frontend",
   build: {
-    outDir: "../src/admin_static",
+    outDir: "../internal/web/dist",
     emptyOutDir: true,
   },
   server: {

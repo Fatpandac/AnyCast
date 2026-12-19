@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"database/sql"
@@ -14,19 +14,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
+	"github.com/Fatpandac/AnyCast/internal/database"
+	"github.com/Fatpandac/AnyCast/internal/downloader"
+	"github.com/Fatpandac/AnyCast/scripts"
 )
 
 var ytID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var biliID = regexp.MustCompile(`^/video/(BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,17})$`)
 var partID = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
 
-func isYoutube(host string) bool {
-	switch host {
-	case "www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be":
-		return true
-	}
-	return false
-}
 func canonical(raw string) (string, string) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.User != nil || len(raw) > 2048 || u.Scheme != "https" && u.Scheme != "http" || strings.Count(u.RawQuery, "&") >= 64 {
@@ -38,7 +36,7 @@ func canonical(raw string) (string, string) {
 	}
 	host := strings.ToLower(u.Host)
 	path := strings.TrimRight(u.EscapedPath(), "/")
-	if isYoutube(host) {
+	if downloader.IsYouTube(host) {
 		id := ""
 		if host == "youtu.be" {
 			id = strings.TrimPrefix(path, "/")
@@ -90,17 +88,17 @@ func (a *app) validToken(raw string) bool {
 
 const summary = "id,source_url,status,title,created_at,attempt,failure_code"
 
-func (a *app) inbox(w http.ResponseWriter, r *http.Request, c config) error {
+func (a *app) inbox(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	if strings.Contains(r.Pattern, "/inbox/tokens") {
 		if r.Method == "GET" || r.Method == "HEAD" {
-			items, e := rows(a.db, `SELECT id,created_at FROM inbox_token ORDER BY created_at DESC,rowid DESC`)
+			items, e := database.Rows(a.db, `SELECT id,created_at FROM inbox_token ORDER BY created_at DESC,rowid DESC`)
 			if e != nil {
 				return e
 			}
 			return send(w, 200, object{"items": items, "legacy_env_enabled": legacyToken() != ""})
 		}
-		origin := c.Admin.browser(r)
-		if r.Header.Get("Origin") != origin || r.Header.Get("X-AnyCast-Admin") != "inbox-tokens" || r.Method == "POST" && c.Admin.origin() != "" && c.Admin.origin() != origin {
+		origin := browserOrigin(c.Admin, r)
+		if r.Header.Get("Origin") != origin || r.Header.Get("X-AnyCast-Admin") != "inbox-tokens" || r.Method == "POST" && publicOrigin(c.Admin) != "" && publicOrigin(c.Admin) != origin {
 			return fail(403, "请在已登录的绑定域名下管理令牌")
 		}
 		if r.Method == "DELETE" {
@@ -118,7 +116,7 @@ func (a *app) inbox(w http.ResponseWriter, r *http.Request, c config) error {
 		return send(w, 201, object{"id": key, "created_at": created, "token": token})
 	}
 	if r.Pattern == "GET /api/admin/inbox" {
-		items, e := rows(a.db, `SELECT `+summary+` FROM inbox_item ORDER BY rowid DESC LIMIT 100`)
+		items, e := database.Rows(a.db, `SELECT `+summary+` FROM inbox_item ORDER BY rowid DESC LIMIT 100`)
 		if e != nil {
 			return e
 		}
@@ -150,7 +148,7 @@ func (a *app) inbox(w http.ResponseWriter, r *http.Request, c config) error {
 			return e
 		}
 	}
-	list, e := rows(a.db, `SELECT `+summary+` FROM inbox_item WHERE id=?`, key)
+	list, e := database.Rows(a.db, `SELECT `+summary+` FROM inbox_item WHERE id=?`, key)
 	if e != nil {
 		return e
 	}
@@ -162,17 +160,13 @@ func (a *app) inbox(w http.ResponseWriter, r *http.Request, c config) error {
 
 var scriptHost = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?$`)
 
-func script(w http.ResponseWriter, r *http.Request, c config) error {
-	data, err := frontend.ReadFile("src/anycast.user.js")
-	if err != nil {
-		return err
-	}
-	body := string(data)
+func script(w http.ResponseWriter, r *http.Request, c config.Config) error {
+	body := scripts.Userscript
 	if r.URL.Path == "/inbox/install.user.js" {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		origin := c.Admin.browser(r)
-		if bound := c.Admin.origin(); bound != "" && bound != origin {
+		origin := browserOrigin(c.Admin, r)
+		if bound := publicOrigin(c.Admin); bound != "" && bound != origin {
 			http.Redirect(w, r, bound+"/inbox", 303)
 			return nil
 		}
@@ -193,7 +187,7 @@ func script(w http.ResponseWriter, r *http.Request, c config) error {
 		body = strings.Replace(body, "null /* install-profile */", string(profile), 1)
 	}
 	w.Header().Set("Content-Type", "text/javascript")
-	_, err = w.Write([]byte(body))
+	_, err := w.Write([]byte(body))
 	return err
 }
 func (a *app) inboxLoop() {
@@ -213,7 +207,7 @@ func (a *app) inboxLoop() {
 	}
 }
 func (a *app) processNext() error {
-	c, err := loadConfig()
+	c, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -223,11 +217,11 @@ func (a *app) processNext() error {
 	if err != nil {
 		return err
 	}
-	var info video
+	var info downloader.Video
 	if id, canonicalURL := canonical(source); id == "" || id != key {
 		err = errors.New("无效收件箱地址")
 	} else {
-		info, err = a.download(c.YouTube, nil, canonicalURL, "inbox-media", key, true)
+		info, err = a.tools.Download(a.ctx, c.YouTube, nil, canonicalURL, "inbox-media", key, true)
 	}
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()

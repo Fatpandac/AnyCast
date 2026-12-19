@@ -1,10 +1,8 @@
-package main
+package server
 
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +14,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
+	"github.com/Fatpandac/AnyCast/internal/database"
+	"github.com/Fatpandac/AnyCast/internal/downloader"
 )
 
 type app struct {
@@ -25,23 +27,16 @@ type app struct {
 	challenges map[string]challenge
 	active     sync.Map
 	workers    sync.WaitGroup
-	tools      toolState
+	tools      downloader.Client
 }
 
 func newApp(ctx context.Context, db *sql.DB) *app {
 	return &app{ctx: ctx, db: db, challenges: map[string]challenge{}}
 }
-func main() {
-	if err := run(); err != nil {
-		log.Fatal(err)
-	}
-}
-func run() error {
-	flag.Parse()
-	if flag.NArg() != 0 {
-		return errors.New("请在 config.yaml 所在目录直接运行 anycast")
-	}
-	c, err := loadConfig()
+
+// Run serves the installation in the current working directory until shutdown.
+func Run() error {
+	c, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -60,7 +55,7 @@ func run() error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("数据库已由其他实例使用: %w", err)
 	}
-	db, err := openDB()
+	db, err := database.Open()
 	if err != nil {
 		return err
 	}
@@ -73,7 +68,7 @@ func run() error {
 	defer stop()
 	a := newApp(ctx, db)
 	for _, p := range c.Podcasts {
-		if err = syncPodcast(db, p); err != nil {
+		if err = database.SyncPodcast(db, p); err != nil {
 			return err
 		}
 	}

@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { expect, it, vi } from "vitest"
 
 it("shows a single quick-add button on direct video pages and removes it on SPA navigation", () => {
-  const code = readFileSync(resolve(process.cwd(), "src/anycast.user.js"), "utf8")
+  const code = readFileSync(resolve(process.cwd(), "../scripts/anycast.user.js"), "utf8")
   let tick = () => {}
   const loc = { href: "https://www.youtube.com/watch?v=abcdefghij1" }
   const getValue = vi.fn()

@@ -1,30 +1,17 @@
-package main
+package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/Fatpandac/AnyCast/internal/database"
 )
 
-func TestLegacyCron(t *testing.T) {
-	for _, tc := range []struct{ spec, want string }{
-		{"0 12 * * 0", "2026-01-05"}, {"0 12 * * 6", "2026-01-04"}, {"0 12 5 * mon", "2026-01-05"}, {"0 12 * * 0-4", "2026-01-02"},
-	} {
-		s, err := schedule(tc.spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := s.Next(time.Date(2026, 1, 1, 13, 0, 0, 0, time.UTC)).Format("2006-01-02"); got != tc.want {
-			t.Errorf("%s: got %s", tc.spec, got)
-		}
-	}
-}
 func TestVideoIdentity(t *testing.T) {
 	for raw, want := range map[string]string{
 		"https://www.bilibili.com/video/BV1234567890?p=3": "bili-BV1234567890-p3", "https://m.bilibili.com/video/av88/": "bili-av88-p1", "https://youtu.be/01234567890?list=foo": "yt-01234567890", "https://www.youtube.com/watch?v=01234567890&v=01234567890": "", "https://evil@youtu.be/01234567890": "", "https://bilibili.com/video/av88?p=0": "", "https://youtu.be.evil/01234567890": "",
@@ -35,24 +22,6 @@ func TestVideoIdentity(t *testing.T) {
 		}
 	}
 }
-func TestOldSchemaRollback(t *testing.T) {
-	t.Chdir(t.TempDir())
-	db, err := sql.Open("sqlite", "database.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err = db.Exec(`CREATE TABLE podcast(name TEXT PRIMARY KEY); CREATE TABLE episode(id INTEGER PRIMARY KEY, file_name TEXT); INSERT INTO episode VALUES(1,'original')`); err != nil {
-		t.Fatal(err)
-	}
-	if err = upgrade(db); err == nil {
-		t.Fatal("incompatible schema accepted")
-	}
-	var count int
-	if err = db.QueryRow(`select count(*) from pragma_table_info('episode')`).Scan(&count); err != nil || count != 2 {
-		t.Fatal("partial migration", err, count)
-	}
-}
 func testServer(t *testing.T) *app {
 	t.Helper()
 	t.Chdir(t.TempDir())
@@ -61,7 +30,7 @@ func testServer(t *testing.T) *app {
 	if err := os.WriteFile("config.yaml", []byte("podcasts: []\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openDB()
+	db, err := database.Open()
 	if err != nil {
 		t.Fatal(err)
 	}

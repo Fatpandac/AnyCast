@@ -1,4 +1,4 @@
-package main
+package database
 
 import (
 	"database/sql"
@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Fatpandac/AnyCast/internal/config"
 	_ "modernc.org/sqlite"
 )
 
@@ -66,7 +67,7 @@ func upgrade(db *sql.DB) error {
 	return tx.Commit()
 }
 
-func openDB() (*sql.DB, error) {
+func Open() (*sql.DB, error) {
 	f, err := os.OpenFile("database.db", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -86,11 +87,11 @@ func openDB() (*sql.DB, error) {
 	return db, nil
 }
 
-func syncPodcast(db *sql.DB, p podcast) error {
+func SyncPodcast(db *sql.DB, p config.Podcast) error {
 	_, err := db.Exec(`INSERT INTO podcast(name,url,update_period_cron,keep_latest,sort_by,sort_order) VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET url=excluded.url,update_period_cron=excluded.update_period_cron,keep_latest=excluded.keep_latest,sort_by=excluded.sort_by,sort_order=excluded.sort_order`, p.Name, p.URL, p.Cron, p.Keep, p.Sort, p.Order)
 	return err
 }
-func rows(db *sql.DB, q string, args ...any) ([]object, error) {
+func Rows(db *sql.DB, q string, args ...any) ([]map[string]any, error) {
 	r, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -100,7 +101,7 @@ func rows(db *sql.DB, q string, args ...any) ([]object, error) {
 	if err != nil {
 		return nil, err
 	}
-	list := []object{}
+	list := []map[string]any{}
 	for r.Next() {
 		v := make([]any, len(cols))
 		ptr := make([]any, len(cols))
@@ -110,7 +111,7 @@ func rows(db *sql.DB, q string, args ...any) ([]object, error) {
 		if err = r.Scan(ptr...); err != nil {
 			return nil, err
 		}
-		row := object{}
+		row := map[string]any{}
 		for i, k := range cols {
 			row[k] = v[i]
 		}

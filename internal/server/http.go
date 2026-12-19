@@ -1,7 +1,6 @@
-package main
+package server
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,10 +12,15 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
+	"github.com/Fatpandac/AnyCast/internal/database"
+	"github.com/Fatpandac/AnyCast/internal/web"
 )
 
-//go:embed src/admin_static src/anycast.user.js
-var frontend embed.FS
+type object = map[string]any
+
+var adminName = regexp.MustCompile(`^[\pL\pN_-]{1,64}$`)
 
 type problem struct {
 	status  int
@@ -41,11 +45,11 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
-type endpoint func(http.ResponseWriter, *http.Request, config) error
+type endpoint func(http.ResponseWriter, *http.Request, config.Config) error
 
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
-	assets, _ := fs.Sub(frontend, "src/admin_static")
+	assets, _ := fs.Sub(web.Assets, "dist")
 	mux.Handle("GET /assets/", http.FileServerFS(assets))
 	route := func(pattern string, fn endpoint) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -62,11 +66,11 @@ func (a *app) routes() http.Handler {
 	for _, path := range []string{"/{$}", "/login", "/basic", "/settings", "/inbox", "/podcast/{name}"} {
 		route("GET "+path, spa)
 	}
-	route("GET /health", func(w http.ResponseWriter, r *http.Request, c config) error {
+	route("GET /health", func(w http.ResponseWriter, r *http.Request, c config.Config) error {
 		return send(w, 200, object{"status": "ok", "podcast_count": len(c.Podcasts)})
 	})
-	route("GET /api/public-origin", func(w http.ResponseWriter, r *http.Request, c config) error {
-		return send(w, 200, object{"public_origin": c.Admin.origin()})
+	route("GET /api/public-origin", func(w http.ResponseWriter, r *http.Request, c config.Config) error {
+		return send(w, 200, object{"public_origin": publicOrigin(c.Admin)})
 	})
 	for _, p := range []string{"GET /podcasts", "GET /podcasts/{name}", "GET /api/admin/podcasts", "GET /api/admin/podcasts/{name}", "POST /api/admin/podcasts", "PUT /api/admin/podcasts/{name}", "DELETE /api/admin/podcasts/{name}", "POST /api/admin/podcasts/{name}/update"} {
 		route(p, a.podcasts)
@@ -86,7 +90,13 @@ func (a *app) routes() http.Handler {
 	route("GET /inbox/media/{file}", a.media)
 	route("GET /artwork/{name}/{id}/{file}", a.artwork)
 	route("GET /api/admin/logs", logs)
-	route("GET /api/admin/ytdlp", a.toolStatus)
+	route("GET /api/admin/ytdlp", func(w http.ResponseWriter, r *http.Request, c config.Config) error {
+		var warning any
+		if msg := a.tools.Warning(); msg != "" {
+			warning = msg
+		}
+		return send(w, 200, object{"update_error": warning})
+	})
 	return mux
 }
 func (a *app) handle(w http.ResponseWriter, r *http.Request, fn endpoint) error {
@@ -97,7 +107,7 @@ func (a *app) handle(w http.ResponseWriter, r *http.Request, fn endpoint) error 
 		defer a.writes.Unlock()
 		r.Body = http.MaxBytesReader(w, r.Body, 7<<20)
 	}
-	c, err := loadConfig()
+	c, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -110,7 +120,7 @@ func (a *app) handle(w http.ResponseWriter, r *http.Request, fn endpoint) error 
 	}
 	login := r.Pattern == "POST /api/admin/passkeys/{kind}/{step}" && r.PathValue("kind") == "login"
 	if privatePage || adminAPI && !login {
-		if err = c.Admin.authorize(w, r, privatePage); err != nil {
+		if err = authorize(c.Admin, w, r, privatePage); err != nil {
 			return err
 		}
 	}
@@ -124,7 +134,7 @@ func (a *app) handle(w http.ResponseWriter, r *http.Request, fn endpoint) error 
 	}
 	return fn(w, r, c)
 }
-func spa(w http.ResponseWriter, r *http.Request, c config) error {
+func spa(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	if r.URL.Path == "/basic" {
 		dest := "/"
 		if r.URL.Query().Get("next") == "inbox" {
@@ -133,7 +143,7 @@ func spa(w http.ResponseWriter, r *http.Request, c config) error {
 		http.Redirect(w, r, dest, 303)
 		return nil
 	}
-	b, err := frontend.ReadFile("src/admin_static/index.html")
+	b, err := web.Assets.ReadFile("dist/index.html")
 	if err != nil {
 		return err
 	}
@@ -141,9 +151,9 @@ func spa(w http.ResponseWriter, r *http.Request, c config) error {
 	_, err = w.Write(b)
 	return err
 }
-func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
+func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	name := r.PathValue("name")
-	i := c.find(name)
+	i := c.Find(name)
 	if name != "" && i < 0 {
 		return fail(404, "播客不存在")
 	}
@@ -156,7 +166,7 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 		return send(w, 200, object{"podcasts": c.Podcasts})
 	case "GET /podcasts/{name}":
 		c.Podcasts[i].Options = object{}
-		return send(w, 200, object{"name": name, "rss": c.Admin.browser(r) + "/rss/" + url.PathEscape(name), "config": c.Podcasts[i]})
+		return send(w, 200, object{"name": name, "rss": browserOrigin(c.Admin, r) + "/rss/" + url.PathEscape(name), "config": c.Podcasts[i]})
 	case "GET /api/admin/podcasts":
 		for j, p := range c.Podcasts {
 			var count int
@@ -165,16 +175,16 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 			}
 			c.Podcasts[j].Count = &count
 		}
-		return send(w, 200, object{"podcasts": c.Podcasts, "uses_default_password": c.Admin.defaultPassword()})
+		return send(w, 200, object{"podcasts": c.Podcasts, "uses_default_password": defaultPassword(c.Admin)})
 	case "GET /api/admin/podcasts/{name}":
-		eps, e := rows(a.db, "SELECT * FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC", name)
+		eps, e := database.Rows(a.db, "SELECT * FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC", name)
 		if e != nil {
 			return e
 		}
 		return send(w, 200, object{"podcast": c.Podcasts[i], "episodes": eps})
 	case "DELETE /api/admin/podcasts/{name}":
 		c.Podcasts = append(c.Podcasts[:i], c.Podcasts[i+1:]...)
-		if e := c.save(); e != nil {
+		if e := c.Save(); e != nil {
 			return e
 		}
 		return send(w, 200, object{"status": "removed"})
@@ -184,7 +194,7 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 		}
 		return send(w, 202, object{"status": "queued"})
 	}
-	p := podcast{Page: 20}
+	p := config.Podcast{Page: 20}
 	if e := decode(r, &p); e != nil {
 		return e
 	}
@@ -192,13 +202,13 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 		return fail(422, "名称或分页无效")
 	}
 	p.Options = object{}
-	p.defaults()
-	if e := p.validate(); e != nil {
+	p.Defaults()
+	if e := p.Validate(); e != nil {
 		return fail(422, e.Error())
 	}
 	code := 201
 	if i < 0 {
-		if c.find(p.Name) >= 0 {
+		if c.Find(p.Name) >= 0 {
 			return fail(409, "播客已存在")
 		}
 		c.Podcasts = append(c.Podcasts, p)
@@ -211,10 +221,10 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 		c.Podcasts[i] = p
 		code = 200
 	}
-	if err := syncPodcast(a.db, p); err != nil {
+	if err := database.SyncPodcast(a.db, p); err != nil {
 		return err
 	}
-	if err := c.save(); err != nil {
+	if err := c.Save(); err != nil {
 		return err
 	}
 	return send(w, code, object{"podcast": p})
@@ -222,7 +232,7 @@ func (a *app) podcasts(w http.ResponseWriter, r *http.Request, c config) error {
 
 var validHost = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,255}$`)
 
-func settings(w http.ResponseWriter, r *http.Request, c config) error {
+func settings(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	switch r.URL.Path {
 	case "/api/admin/settings/password":
 		var in struct {
@@ -232,7 +242,7 @@ func settings(w http.ResponseWriter, r *http.Request, c config) error {
 		if e := decode(r, &in); e != nil {
 			return e
 		}
-		if !c.Admin.verify(in.Current) {
+		if !verifyPassword(c.Admin, in.Current) {
 			return fail(403, "当前密码错误")
 		}
 		n := utf8.RuneCountInString(in.New)
@@ -243,13 +253,13 @@ func settings(w http.ResponseWriter, r *http.Request, c config) error {
 		if c.Admin.Hash == "" {
 			return fail(500, "无法保存密码")
 		}
-		if e := c.save(); e != nil {
+		if e := c.Save(); e != nil {
 			return e
 		}
 		return send(w, 200, object{"status": "updated"})
 	case "/api/admin/settings/public-origin", "/api/admin/settings/passkey-origin":
 		legacy := strings.HasSuffix(r.URL.Path, "/passkey-origin")
-		if !legacy && (r.Header.Get("Origin") != c.Admin.browser(r) || r.Header.Get("X-AnyCast-Admin") != "public-origin") {
+		if !legacy && (r.Header.Get("Origin") != browserOrigin(c.Admin, r) || r.Header.Get("X-AnyCast-Admin") != "public-origin") {
 			return fail(403, "请在后台绑定域名")
 		}
 		var in struct {
@@ -263,20 +273,20 @@ func settings(w http.ResponseWriter, r *http.Request, c config) error {
 		if e != nil {
 			return e
 		}
-		if e = c.Admin.bind(origin, legacy || in.Confirm); e != nil {
+		if e = bindOrigin(&c.Admin, origin, legacy || in.Confirm); e != nil {
 			return e
 		}
-		if e = c.save(); e != nil {
+		if e = c.Save(); e != nil {
 			return e
 		}
-		return send(w, 200, c.Admin.summary())
+		return send(w, 200, adminSummary(c.Admin))
 	case "/api/admin/settings/cookies":
 		return cookies(w, r, c.YouTube.Cookies)
 	}
 	if r.Method == "PUT" {
 		var in struct {
-			Server  serverConfig
-			Youtube *youtube
+			Server  config.Server
+			Youtube *config.YouTube
 		}
 		if decode(r, &in) != nil || !validHost.MatchString(in.Server.Host) || in.Server.Port < 1 || in.Server.Port > 65535 || in.Youtube == nil || in.Youtube.Cookies != "" && in.Youtube.Browser != "" {
 			return fail(422, "服务地址或 Cookie 配置无效")
@@ -285,11 +295,11 @@ func settings(w http.ResponseWriter, r *http.Request, c config) error {
 		c.Server.Port = in.Server.Port
 		c.YouTube.Browser = in.Youtube.Browser
 		c.YouTube.Cookies = in.Youtube.Cookies
-		if err := c.save(); err != nil {
+		if err := c.Save(); err != nil {
 			return err
 		}
 	}
-	return send(w, 200, object{"admin": c.Admin.summary(), "server": c.Server, "youtube": c.YouTube})
+	return send(w, 200, object{"admin": adminSummary(c.Admin), "server": c.Server, "youtube": c.YouTube})
 }
 func cookies(w http.ResponseWriter, r *http.Request, path string) error {
 	info, err := os.Lstat(path)
@@ -317,7 +327,7 @@ func cookies(w http.ResponseWriter, r *http.Request, path string) error {
 	if path != in.Path || in.Revision != rev {
 		return fail(409, "文件已改变，请刷新")
 	}
-	if err = atomicWrite(path, []byte(in.Content)); err != nil {
+	if err = config.AtomicWrite(path, []byte(in.Content)); err != nil {
 		return err
 	}
 	return send(w, 200, object{"revision": digest(in.Content)})

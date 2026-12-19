@@ -1,12 +1,12 @@
-package main
+package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -16,7 +16,7 @@ import (
 
 type object = map[string]any
 
-type podcast struct {
+type Podcast struct {
 	Name    string `yaml:"name" json:"name"`
 	URL     string `yaml:"url" json:"url"`
 	Cron    string `yaml:"update_period_cron" json:"update_period_cron"`
@@ -28,42 +28,42 @@ type podcast struct {
 	Extra   object `yaml:",inline" json:"-"`
 	Count   *int   `yaml:"-" json:"episode_count,omitempty"`
 }
-type serverConfig struct {
+type Server struct {
 	Host  string `yaml:"host" json:"host"`
 	Port  int    `yaml:"port" json:"port"`
 	Extra object `yaml:",inline" json:"-"`
 }
-type youtube struct {
+type YouTube struct {
 	Binary  string `yaml:"executable,omitempty" json:"-"`
 	Auto    bool   `yaml:"auto_update,omitempty" json:"-"`
 	Cookies string `yaml:"cookies_file,omitempty" json:"cookies_file"`
 	Browser string `yaml:"cookies_from_browser,omitempty" json:"cookies_from_browser"`
 	Extra   object `yaml:",inline" json:"-"`
 }
-type credential struct {
+type Credential struct {
 	ID        string `yaml:"id"`
 	PublicKey string `yaml:"public_key"`
 	Count     uint32 `yaml:"sign_count"`
 	Extra     object `yaml:",inline"`
 }
-type admin struct {
+type Admin struct {
 	Hash     string                  `yaml:"password_hash,omitempty"`
 	Public   *string                 `yaml:"public_origin,omitempty"`
 	Legacy   string                  `yaml:"passkey_origin,omitempty"`
-	Keys     []credential            `yaml:"passkeys,omitempty"`
-	Archived map[string][]credential `yaml:"passkeys_by_rp,omitempty"`
+	Keys     []Credential            `yaml:"passkeys,omitempty"`
+	Archived map[string][]Credential `yaml:"passkeys_by_rp,omitempty"`
 	Secret   string                  `yaml:"passkey_secret,omitempty"`
 	Extra    object                  `yaml:",inline"`
 }
-type config struct {
-	Podcasts []podcast    `yaml:"podcasts"`
-	Server   serverConfig `yaml:"server"`
-	YouTube  youtube      `yaml:"youtube,omitempty"`
-	Admin    admin        `yaml:"admin,omitempty"`
-	Extra    object       `yaml:",inline"`
+type Config struct {
+	Podcasts []Podcast `yaml:"podcasts"`
+	Server   Server    `yaml:"server"`
+	YouTube  YouTube   `yaml:"youtube,omitempty"`
+	Admin    Admin     `yaml:"admin,omitempty"`
+	Extra    object    `yaml:",inline"`
 }
 
-func (c config) find(name string) int {
+func (c Config) Find(name string) int {
 	for i, p := range c.Podcasts {
 		if p.Name == name {
 			return i
@@ -71,7 +71,7 @@ func (c config) find(name string) int {
 	}
 	return -1
 }
-func (p *podcast) defaults() {
+func (p *Podcast) Defaults() {
 	if p.Sort == "" {
 		p.Sort = "date"
 	}
@@ -85,28 +85,33 @@ func (p *podcast) defaults() {
 		p.Options = object{}
 	}
 }
-func safeName(s string) bool {
+func SafeName(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
 }
 
-var adminName = regexp.MustCompile(`^[\pL\pN_-]{1,64}$`)
+func (y YouTube) Executable() string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(y.Binary, "~/") {
+		return filepath.Join(home, y.Binary[2:])
+	}
+	return cmp.Or(y.Binary, "yt-dlp")
+}
 
-func (p podcast) validate() error {
-	if !safeName(p.Name) || p.Name == ".artwork" || p.Page < 1 || p.Keep != nil && *p.Keep < 1 || (p.Sort != "date" && p.Sort != "title") || (p.Order != "asc" && p.Order != "desc") {
+func (p Podcast) Validate() error {
+	if !SafeName(p.Name) || p.Name == ".artwork" || p.Page < 1 || p.Keep != nil && *p.Keep < 1 || (p.Sort != "date" && p.Sort != "title") || (p.Order != "asc" && p.Order != "desc") {
 		return errors.New("播客名称、分页、保留数量或排序无效")
 	}
 	u, err := url.Parse(p.URL)
 	if err != nil || u.User != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return errors.New("播放列表地址无效")
 	}
-	if _, err = schedule(p.Cron); err != nil {
+	if _, err = Schedule(p.Cron); err != nil {
 		return fmt.Errorf("Cron 无效: %w", err)
 	}
-	_, err = optionArgs(p.Options)
+	_, err = OptionArgs(p.Options)
 	return err
 }
-func loadConfig() (config, error) {
-	c := config{Server: serverConfig{Host: "0.0.0.0", Port: 8000}}
+func Load() (Config, error) {
+	c := Config{Server: Server{Host: "0.0.0.0", Port: 8000}}
 	b, err := os.ReadFile("config.yaml")
 	if err != nil {
 		return c, err
@@ -120,18 +125,18 @@ func loadConfig() (config, error) {
 	seen := map[string]bool{}
 	for i := range c.Podcasts {
 		p := &c.Podcasts[i]
-		p.defaults()
+		p.Defaults()
 		if seen[p.Name] {
 			return c, fmt.Errorf("重复订阅 %q", p.Name)
 		}
 		seen[p.Name] = true
-		if err = p.validate(); err != nil {
+		if err = p.Validate(); err != nil {
 			return c, fmt.Errorf("%s: %w", p.Name, err)
 		}
 	}
 	return c, nil
 }
-func atomicWrite(path string, data []byte) error {
+func AtomicWrite(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".anycast-*")
 	if err != nil {
 		return err
@@ -148,12 +153,12 @@ func atomicWrite(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-func (c config) save() error {
+func (c Config) Save() error {
 	b, err := yaml.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return atomicWrite("config.yaml", b)
+	return AtomicWrite("config.yaml", b)
 }
 
 // Existing schedules number Monday as 0 and require both calendar day and weekday.
@@ -162,7 +167,7 @@ type legacySchedule struct {
 	weekdays uint64
 }
 
-func schedule(spec string) (legacySchedule, error) {
+func Schedule(spec string) (legacySchedule, error) {
 	f := strings.Fields(strings.ToLower(spec))
 	if len(f) != 5 {
 		return legacySchedule{}, errors.New("需要五个字段")

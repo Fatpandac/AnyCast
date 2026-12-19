@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -16,6 +16,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
+	"github.com/Fatpandac/AnyCast/internal/database"
 )
 
 const branding = "由 AnyCast 生成 · https://github.com/Fatpandac/AnyCast"
@@ -90,8 +93,8 @@ func audioType(file string) string {
 	}
 	return first(mime.TypeByExtension(filepath.Ext(file)), "audio/mpeg")
 }
-func (a *app) feed(w http.ResponseWriter, r *http.Request, c config) error {
-	base := c.Admin.browser(r)
+func (a *app) feed(w http.ResponseWriter, r *http.Request, c config.Config) error {
+	base := browserOrigin(c.Admin, r)
 	name := r.PathValue("name")
 	inbox := name == ""
 	var list []object
@@ -101,17 +104,17 @@ func (a *app) feed(w http.ResponseWriter, r *http.Request, c config) error {
 	dir := "inbox-media"
 	prefix := "/inbox/media/"
 	if inbox {
-		base = first(c.Admin.origin(), base)
+		base = first(publicOrigin(c.Admin), base)
 		ch = channel{Title: "AnyCast 视频收件箱", Link: base + "/", Description: "从 YouTube 和哔哩哔哩收藏的音频"}
-		list, err = rows(a.db, `SELECT * FROM inbox_item WHERE status='ready' ORDER BY published_at DESC,rowid DESC`)
+		list, err = database.Rows(a.db, `SELECT * FROM inbox_item WHERE status='ready' ORDER BY published_at DESC,rowid DESC`)
 	} else {
-		i := c.find(name)
+		i := c.Find(name)
 		if i < 0 {
 			return fail(404, "播客不存在")
 		}
 		dir = filepath.Join("downloads", name)
 		prefix = "/media/" + url.PathEscape(name) + "/"
-		meta, e := rows(a.db, `SELECT channel_title,channel_description,channel_image FROM podcast WHERE name=?`, name)
+		meta, e := database.Rows(a.db, `SELECT channel_title,channel_description,channel_image FROM podcast WHERE name=?`, name)
 		if e != nil {
 			return e
 		}
@@ -124,7 +127,7 @@ func (a *app) feed(w http.ResponseWriter, r *http.Request, c config) error {
 		if n := c.Podcasts[i].Keep; n != nil {
 			limit = *n
 		}
-		list, err = rows(a.db, `SELECT * FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC LIMIT ?`, name, limit)
+		list, err = database.Rows(a.db, `SELECT * FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC LIMIT ?`, name, limit)
 		if len(list) > 0 && ch.Cover == nil {
 			ch.Cover = cover(art, text(list[0], "episode_id"), text(list[0], "cover_image_url"))
 		}
@@ -141,7 +144,7 @@ func (a *app) feed(w http.ResponseWriter, r *http.Request, c config) error {
 			id = text(row, "id")
 			file = id + ".m4a"
 		}
-		if !safeName(file) {
+		if !config.SafeName(file) {
 			continue
 		}
 		var size int64
@@ -172,10 +175,10 @@ func (a *app) feed(w http.ResponseWriter, r *http.Request, c config) error {
 	_, err = fmt.Fprintf(w, `%s<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">%s</rss>`, xml.Header, data)
 	return err
 }
-func (a *app) media(w http.ResponseWriter, r *http.Request, c config) error {
+func (a *app) media(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	name, file := r.PathValue("name"), r.PathValue("file")
 	missing := fail(404, "音频不存在")
-	if !safeName(file) {
+	if !config.SafeName(file) {
 		return missing
 	}
 	dir := "inbox-media"
@@ -188,7 +191,7 @@ func (a *app) media(w http.ResponseWriter, r *http.Request, c config) error {
 		}
 		err = a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM inbox_item WHERE id=? AND status='ready')`, key).Scan(&ok)
 	} else {
-		if !safeName(name) {
+		if !config.SafeName(name) {
 			return missing
 		}
 		dir = filepath.Join("downloads", name)
@@ -213,9 +216,9 @@ func (a *app) media(w http.ResponseWriter, r *http.Request, c config) error {
 	http.ServeContent(w, r, file, s.ModTime(), f)
 	return nil
 }
-func (a *app) artwork(w http.ResponseWriter, r *http.Request, c config) error {
+func (a *app) artwork(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	name, id, file := r.PathValue("name"), r.PathValue("id"), r.PathValue("file")
-	if c.find(name) < 0 {
+	if c.Find(name) < 0 {
 		return fail(404, "播客不存在")
 	}
 	var source string
@@ -263,5 +266,5 @@ func convertCover(ctx context.Context, source, path string) error {
 	if e = os.MkdirAll(filepath.Dir(path), 0755); e != nil {
 		return e
 	}
-	return atomicWrite(path, jpg)
+	return config.AtomicWrite(path, jpg)
 }

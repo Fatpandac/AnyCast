@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
 )
 
 const logPath = "logs/anycast-runtime.log"
@@ -45,7 +47,7 @@ type logFile struct {
 }
 
 func (f logFile) cursor(pos int64) string { return fmt.Sprintf("%d:%d", f.inode, pos) }
-func logs(w http.ResponseWriter, r *http.Request, c config) error {
+func logs(w http.ResponseWriter, r *http.Request, c config.Config) error {
 	before, after := r.URL.Query().Get("before"), r.URL.Query().Get("after")
 	if before != "" && after != "" {
 		return fail(422, "只能指定 before 或 after")

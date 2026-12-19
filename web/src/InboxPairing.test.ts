@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest"
 afterEach(() => sessionStorage.clear())
 
 it("pairs only when a trusted admin tab requested it, then stores the secret only in GM storage", async () => {
-  const code = readFileSync(resolve(process.cwd(), "src/anycast.user.js"), "utf8")
+  const code = readFileSync(resolve(process.cwd(), "../scripts/anycast.user.js"), "utf8")
     .replace("null /* install-profile */", JSON.stringify({ origin: "https://pod.example:9443", prefix: "/cast" }))
   const host = "https://pod.example:9443"
   const token = "ac1_" + "a".repeat(24) + "_" + "b".repeat(43)
@@ -37,7 +37,7 @@ it("pairs only when a trusted admin tab requested it, then stores the secret onl
 })
 
 it("uses the bound profile for the inbox menu instead of stale storage or the video page", () => {
-  const code = readFileSync(resolve(process.cwd(), "src/anycast.user.js"), "utf8")
+  const code = readFileSync(resolve(process.cwd(), "../scripts/anycast.user.js"), "utf8")
     .replace("null /* install-profile */", JSON.stringify({ origin: "https://pod.example:8443", prefix: "" }))
   const menu = new Map<string, () => void>()
   const open = vi.fn()

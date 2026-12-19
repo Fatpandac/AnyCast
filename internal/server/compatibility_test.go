@@ -1,38 +1,13 @@
-package main
+package server
 
 import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestOpenNewAndExistingDatabase(t *testing.T) {
-	t.Chdir(t.TempDir())
-	db, err := openDB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.Exec(`INSERT INTO inbox_item(id,source_url,status) VALUES ('yt-01234567890','https://youtu.be/01234567890','ready')`); err != nil {
-		t.Fatal(err)
-	}
-	if err = db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = openDB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var state string
-	var attempt int
-	var code string
-	if err = db.QueryRow(`SELECT status,attempt,failure_code FROM inbox_item`).Scan(&state, &attempt, &code); err != nil || state != "ready" || attempt != 0 || code != "" {
-		t.Fatal(state, attempt, code, err)
-	}
-}
 func TestPublicFeedsAndOrigin(t *testing.T) {
 	a := testServer(t)
 	if err := os.WriteFile("config.yaml", []byte(`admin:
@@ -105,32 +80,4 @@ func TestLogPagingAndCookieConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(t, a, "PUT", "/api/admin/settings/cookies", body, 409)
-}
-func TestDownloadIdentityAndRecovery(t *testing.T) {
-	a := testServer(t)
-	tool, err := filepath.Abs("yt-dlp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(tool, []byte(`#!/bin/sh
-case " $* " in *" --version "*) echo 2026.12.1; exit;; esac
-while [ "$1" != '--paths' ]; do shift || exit 1; done
-printf 'new' > "$2/audio.m4a"
-echo '{"id":"BV1234567890_p1","title":"part 1"}'
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
-	y := youtube{Binary: tool}
-	if err = checkVersion(t.Context(), tool); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = a.download(y, nil, "https://www.bilibili.com/video/BV1234567890/?p=2", "inbox-media", "bili-BV1234567890-p2", true); err == nil {
-		t.Fatal("published wrong part")
-	}
-	if _, err = a.download(y, nil, "https://www.bilibili.com/video/BV1234567890/?p=1", "inbox-media", "bili-BV1234567890-p1", true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = a.download(y, nil, "https://www.bilibili.com/video/BV1234567891", "downloads/demo", "BV1234567891", false); err == nil {
-		t.Fatal("published different BV")
-	}
 }

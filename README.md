@@ -8,11 +8,26 @@ A generator for creating podcasts from Bilibili and YouTube playlists.
 **新安装：** 复制 `config.yaml.example` 为 `config.yaml`，修改订阅并设置 `ANYCAST_ADMIN_PASSWORD`。启动时自动创建数据库。
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -o dist/anycast .  # 源码构建，需 Go 1.26.5+
+make build  # 源码构建：Go 1.26.5+、Node.js 22、pnpm 10、Make
+./dist/anycast --version
 ./dist/anycast
 ```
 
 React 后台和油猴脚本已嵌入二进制。下载需要带 EJS 的 `yt-dlp >= 2026.10.26`、Node.js、`ffmpeg` 和 `ffprobe`。不支持自定义 `yt_dlp_options.paths`、`outtmpl` 或非 M4A 后处理。更新时，先构建新版二进制文件，再停止服务、替换文件并重新启动。
+
+## 目录结构
+
+- `cmd/anycast/`：命令入口。`make dev` 构建后台并在当前目录启动服务。
+- `internal/`：`config` 读取配置，`database` 管理 SQLite，`downloader` 调用下载工具，`server` 提供 HTTP 服务和后台任务。
+- `web/`：React 前端。Vite 输出到 `internal/web/dist/`，由 `internal/web/embed.go` 打包。
+- `scripts/`：收件箱油猴脚本及其嵌入声明。
+- `dist/`：本地编译的可执行文件和平台压缩包。
+
+## GitHub 构建
+
+推送和 PR 会运行前后端检查。推送 `main` 或手动运行 **Actions → Build AnyCast** 时，还会上传 Linux、macOS（`darwin`）各自的 `amd64` 和 `arm64` 压缩包。版本号按构建时的 UTC 时间生成，格式为 `YYYYMMDD-HHMMSS`，同一次构建共用一个版本。不会自动创建 Release。
+
+从该次运行的 **Artifacts** 下载并解压，选取对应平台的 `anycast-<版本>-<系统>-<架构>.tar.gz`，将其中的 `anycast` 放在部署目录的 `dist/` 下即可。运行 `./dist/anycast --version` 可核对版本，无需加载配置。可在本地运行 `make artifacts` 生成同样的四个压缩包。
 
 ## 已实现功能
 
@@ -72,10 +87,10 @@ export ANYCAST_ADMIN_USERNAME='admin'
 管理界面使用 React、shadcn/ui 和 Tailwind CSS，前端依赖统一由 pnpm 管理。仓库已包含可直接运行的构建产物；修改前端时使用：
 
 ```bash
-pnpm install
-pnpm dev       # 开发服务器，API 默认代理到 127.0.0.1:8001
-pnpm test
-pnpm build     # 生产文件输出到 src/admin_static，之后需重新编译 Go 二进制文件
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev      # 前端热更新，API 代理到 127.0.0.1:8001
+pnpm --dir web test
+make build              # 重建前端并嵌入 Go 二进制文件
 ```
 
 ### Cloudflare Tunnel 和绑定域名
@@ -127,9 +142,8 @@ youtube:
 
 播客级 `yt_dlp_options` 沿用旧版键名，支持 `extractor_args`、`proxy`、`format`、`cookiefile`、`cookiesfrombrowser`、`http_headers`、`js_runtimes`、重试/超时/限速参数和 M4A 提取。未知参数或不支持的参数类型会报错。每个任务使用独立的 Cookie 文件副本。
 
-## 后端检查
+## 开发检查
 
 ```sh
-go vet ./...
-go test -race ./...
+make test   # 前端构建和测试、go vet 和 go test -race
 ```

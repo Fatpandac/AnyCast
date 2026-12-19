@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"context"
@@ -16,26 +16,24 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Fatpandac/AnyCast/internal/config"
+	"github.com/Fatpandac/AnyCast/internal/database"
+	"github.com/Fatpandac/AnyCast/internal/downloader"
 )
 
 type episode struct{ ID, Title, Description, Source, Cover, Published string }
 
-func iso(ts int64) string {
-	if ts <= 0 {
-		return ""
-	}
-	return time.Unix(ts, 0).UTC().Format("2006-01-02T15:04:05-07:00")
-}
 func (a *app) scheduler() {
 	initial := true
 	for a.ctx.Err() == nil {
 		now := time.Now()
-		c, err := loadConfig()
+		c, err := config.Load()
 		if err != nil {
 			log.Println(err)
 		} else {
 			for _, p := range c.Podcasts {
-				s, e := schedule(p.Cron)
+				s, e := config.Schedule(p.Cron)
 				if e == nil && (initial || s.Next(now.Truncate(time.Minute).Add(-time.Second)).Equal(now.Truncate(time.Minute))) {
 					a.startPodcast(p, c.YouTube)
 				}
@@ -49,7 +47,7 @@ func (a *app) scheduler() {
 		}
 	}
 }
-func (a *app) startPodcast(p podcast, y youtube) bool {
+func (a *app) startPodcast(p config.Podcast, y config.YouTube) bool {
 	if _, busy := a.active.LoadOrStore(p.Name, true); busy {
 		return false
 	}
@@ -61,12 +59,12 @@ func (a *app) startPodcast(p podcast, y youtube) bool {
 	})
 	return true
 }
-func (a *app) scan(p podcast, y youtube) error {
+func (a *app) scan(p config.Podcast, y config.YouTube) error {
 	u, _ := url.Parse(p.URL)
 	var meta episode
 	var eps []episode
 	var err error
-	if isYoutube(strings.ToLower(u.Hostname())) {
+	if downloader.IsYouTube(strings.ToLower(u.Hostname())) {
 		meta, eps, err = a.youtubeList(p, y)
 	} else {
 		meta, eps, err = biliList(a.ctx, "https://api.bilibili.com", p.URL)
@@ -109,7 +107,7 @@ func (a *app) scan(p podcast, y youtube) error {
 		if exists {
 			continue
 		}
-		if _, err = a.download(y, p.Options, ep.Source, dir, ep.ID, false); err != nil {
+		if _, err = a.tools.Download(a.ctx, y, p.Options, ep.Source, dir, ep.ID, false); err != nil {
 			log.Printf("%s/%s 下载失败: %v", p.Name, ep.ID, err)
 			continue
 		}
@@ -126,11 +124,11 @@ func (a *app) scan(p podcast, y youtube) error {
 	// Do not apply an obsolete retention policy after the administrator edited the subscription.
 	a.writes.Lock()
 	defer a.writes.Unlock()
-	current, err := loadConfig()
+	current, err := config.Load()
 	if err != nil {
 		return err
 	}
-	i := current.find(p.Name)
+	i := current.Find(p.Name)
 	if i < 0 {
 		return nil
 	}
@@ -138,13 +136,13 @@ func (a *app) scan(p podcast, y youtube) error {
 	if now.Keep == nil || *now.Keep != *p.Keep || now.URL != p.URL {
 		return nil
 	}
-	old, err := rows(a.db, `DELETE FROM episode WHERE id IN (SELECT id FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC,id DESC LIMIT -1 OFFSET ?) RETURNING file_name`, p.Name, *p.Keep)
+	old, err := database.Rows(a.db, `DELETE FROM episode WHERE id IN (SELECT id FROM episode WHERE podcast_name=? ORDER BY COALESCE(published_at,created_at) DESC,id DESC LIMIT -1 OFFSET ?) RETURNING file_name`, p.Name, *p.Keep)
 	if err != nil {
 		return err
 	}
 	for _, row := range old {
 		file := text(row, "file_name")
-		if !safeName(file) {
+		if !config.SafeName(file) {
 			continue
 		}
 		var used bool
@@ -159,15 +157,15 @@ func (a *app) scan(p podcast, y youtube) error {
 	}
 	return nil
 }
-func (a *app) youtubeList(p podcast, y youtube) (episode, []episode, error) {
-	info, err := a.extract(y, p.Options, p.URL, "", true, false)
+func (a *app) youtubeList(p config.Podcast, y config.YouTube) (episode, []episode, error) {
+	info, err := a.tools.Extract(a.ctx, y, p.Options, p.URL, "", true, false)
 	if err != nil {
 		return episode{}, nil, err
 	}
-	meta := episode{Title: info.Title, Description: info.Description, Cover: info.cover()}
+	meta := episode{Title: info.Title, Description: info.Description, Cover: info.Cover()}
 	entries := info.Entries
 	if entries == nil {
-		entries = []*video{&info}
+		entries = []*downloader.Video{&info}
 	}
 	size := max(p.Page, 10)
 	if p.Keep != nil {
@@ -192,15 +190,15 @@ func (a *app) youtubeList(p podcast, y youtube) (episode, []episode, error) {
 		ep := episode{ID: id, Source: "https://www.youtube.com/watch?v=" + id}
 		err = a.db.QueryRow(`SELECT coalesce(title,''),coalesce(description,''),coalesce(cover_image_url,''),coalesce(published_at,'') FROM episode_meta WHERE episode_id=? UNION ALL SELECT coalesce(title,''),coalesce(description,''),coalesce(cover_image_url,''),coalesce(published_at,'') FROM episode WHERE episode_id=? LIMIT 1`, id, id).Scan(&ep.Title, &ep.Description, &ep.Cover, &ep.Published)
 		if errors.Is(err, sql.ErrNoRows) {
-			v, e := a.extract(y, p.Options, ep.Source, "", false, false)
-			if e != nil || !v.ready() || v.ID != id {
+			v, e := a.tools.Extract(a.ctx, y, p.Options, ep.Source, "", false, false)
+			if e != nil || !v.Ready() || v.ID != id {
 				log.Printf("%s 暂无可用详情: %v", id, e)
 				continue
 			}
 			ep.Title = first(v.Title, entry.Title, id)
 			ep.Description = v.Description
-			ep.Cover = first(v.cover(), entry.cover())
-			ep.Published = v.published()
+			ep.Cover = first(v.Cover(), entry.Cover())
+			ep.Published = v.Published()
 			_, err = a.db.Exec(`INSERT OR IGNORE INTO episode_meta(episode_id,title,description,source_url,cover_image_url,published_at) VALUES(?,?,?,?,?,NULLIF(?,''))`, id, ep.Title, ep.Description, ep.Source, ep.Cover, ep.Published)
 		}
 		if err != nil {
@@ -298,7 +296,7 @@ func biliList(ctx context.Context, base, source string) (episode, []episode, err
 			m.Desc = first(detail.Desc, m.Desc)
 			m.Pic = first(detail.Pic, m.Pic)
 		}
-		eps = append(eps, episode{ID: m.BVID, Source: "https://www.bilibili.com/video/" + m.BVID, Title: m.Title, Description: m.Desc, Cover: first(m.Pic, m.Cover), Published: iso(max(m.Pubdate, m.Pubtime))})
+		eps = append(eps, episode{ID: m.BVID, Source: "https://www.bilibili.com/video/" + m.BVID, Title: m.Title, Description: m.Desc, Cover: first(m.Pic, m.Cover), Published: downloader.Timestamp(max(m.Pubdate, m.Pubtime))})
 	}
 	return episode{Title: first(meta.Title, meta.Name), Cover: first(meta.Cover, meta.CoverURL), Description: first(meta.Intro, meta.Description)}, eps, nil
 }

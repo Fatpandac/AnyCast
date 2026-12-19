@@ -1,0 +1,36 @@
+name: Build AnyCast
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE_TARGET: ${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'artifacts' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Set UTC build version
+        run: echo "VERSION=$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+      - name: Test and build
+        run: make test build ${{ env.PACKAGE_TARGET }} VERSION="$VERSION"
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE_TARGET == 'artifacts'
+        with:
+          name: anycast-${{ env.VERSION }}
+          path: dist/anycast-${{ env.VERSION }}-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0

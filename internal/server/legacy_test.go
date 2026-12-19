@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"database/sql"
@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Fatpandac/AnyCast/internal/database"
 )
 
 // Use the previous release's schema and password/token formats, not the current Go writers.
@@ -43,7 +45,7 @@ podcasts:
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openDB()
+	db, err := database.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
